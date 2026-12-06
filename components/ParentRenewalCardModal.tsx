@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Player, Team, TrainingSession } from '../types';
 import { 
-  X, Download, Copy, Check, Sparkles, AlertTriangle, CheckCircle2, 
-  Calendar, Award, Target, Brain, Clock, ShieldCheck, Heart, 
+  X, Download, Copy, Check, Sparkles, CheckCircle2, 
+  Target, Brain, Clock, ShieldCheck, Heart, 
   ChevronRight, RefreshCw
 } from 'lucide-react';
 import { exportToImage } from '../services/pdfService';
@@ -81,61 +81,21 @@ export const ParentRenewalCardModal: React.FC<ParentRenewalCardModalProps> = ({
 
   const primaryRecharge = majorRecharges.length > 0 ? majorRecharges[0] : null;
 
-  // 上次主充值日期与课时数
+  // 上次主充值日期（作为本阶段起算日期）
   const primaryDate = primaryRecharge 
     ? primaryRecharge.date 
     : (rechargeHistory.length > 0 
         ? [...rechargeHistory].sort((a,b) => new Date(a.date).getTime() - new Date(b.date).getTime())[0].date 
         : (player.joinDate || '2025-01-01'));
 
-  const primaryAmount = primaryRecharge ? primaryRecharge.amount : (player.credits > 0 ? player.credits : 0);
-
-  // 2. 期间活动/赠送课时 (在上次主充值日期之后，且不属于主充值的记录，或 amount <= 8)
-  const bonusRecharges = rechargeHistory.filter(r => {
-    if (primaryRecharge && r.id === primaryRecharge.id) return false;
-    return new Date(r.date).getTime() >= new Date(primaryDate).getTime();
-  });
-  const bonusAmount = bonusRecharges.reduce((sum, r) => sum + r.amount, 0);
-
-  const totalRecharged = primaryAmount + bonusAmount;
-
-  // 3. 统计上次充值日期 (primaryDate) 至今天的参训情况与课时变动
+  // 统计上次充值日期 (primaryDate) 至今天的本阶段训练记录
   const periodTrainings = trainings.filter(s => {
     if (!s.date || s.date < primaryDate) return false;
     const res = getPlayerSessionStatus(player, s);
     return res.isCounted;
   });
 
-  let attendedCount = 0;
-  let consumedCredits = 0;
-  let leaveCount = 0;
-  let injuryCount = 0;
-  let absentCount = 0;
-
-  periodTrainings.forEach(s => {
-    const res = getPlayerSessionStatus(player, s);
-    const status = res.status || 'Absent';
-    if (status === 'Present') {
-      attendedCount++;
-      consumedCredits += res.creditCost;
-    } else if (status === 'Leave') {
-      leaveCount++;
-    } else if (status === 'Injury') {
-      injuryCount++;
-    } else {
-      absentCount++;
-    }
-  });
-
-  const totalPeriodSessions = periodTrainings.length;
-  const attendanceRate = totalPeriodSessions > 0 
-    ? Math.round((attendedCount / totalPeriodSessions) * 100) 
-    : 100;
-
-  // 当前剩余课时
-  const currentCredits = player.credits;
-
-  // 4. 期间教练重点关注与记录列表
+  // 期间教练重点关注与记录列表
   const focusedTrainings = periodTrainings.filter(t => 
     t.focusedPlayerIds && t.focusedPlayerIds.includes(player.id)
   ).sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -152,6 +112,17 @@ export const ParentRenewalCardModal: React.FC<ParentRenewalCardModalProps> = ({
   };
 
   const handleCopyText = () => {
+    const focusLines = focusedTrainings.length > 0
+      ? focusedTrainings.map((session, idx) => {
+          const note = session.focusedPlayerNotes?.[player.id] || { technical: '', mental: '', resolved: false };
+          const statusLabel = note.resolved ? '改进完成' : '持续跟进';
+          const parts: string[] = [`${idx + 1}. ${session.title || session.focus || '教案训练'} (${session.date}) [${statusLabel}]`];
+          if (note.technical) parts.push(`   技术执行点评：${note.technical}`);
+          if (note.mental) parts.push(`   心理与态度评估：${note.mental}`);
+          return parts.join('\n');
+        }).join('\n')
+      : '• 该阶段学员训练状态稳定流畅，表现优异，未触发特别预警关注事项。';
+
     const text = `【顽石之光足球俱乐部 • 续费提醒与阶段学员成长报告】
 ------------------------------------------
 学员姓名：${player.name}
@@ -159,15 +130,8 @@ export const ParentRenewalCardModal: React.FC<ParentRenewalCardModalProps> = ({
 出生年月：${formatBirthDateMonth(player.birthDate)} (${calculateAge(player.birthDate)}岁)
 俱乐部球龄：${calculateTenure(player.joinDate)}
 
-【课时与续费核算】
-• 上次续费日期：${primaryDate}
-• 上次续费节数：${primaryAmount} 节 ${bonusAmount > 0 ? `(赠送奖励: +${bonusAmount}节)` : ''}
-• 本阶段课时消耗：${consumedCredits} 节 (${attendedCount} 场训练)
-• 当前剩余课时：${currentCredits} 节 (预警中)
-
-【阶段参训表现 (${primaryDate} ~ 今)】
-• 出勤概况：实到 ${attendedCount} 场 (共消耗 ${consumedCredits} 节) / 请假 ${leaveCount} 场 / 伤停 ${injuryCount} 场 / 缺席 ${absentCount} 场 / 参训率 ${attendanceRate}%
-• 重点关注次数：${focusedTrainings.length} 次
+【本阶段重点关注与成长记录 (${primaryDate} ~ 今，共 ${focusedTrainings.length} 次)】
+${focusLines}
 
 为了保障学员训练的连贯性与团队竞技节奏，请您于近日协助为孩子办理续费，感谢对顽石之光青训的大力支持！`;
 
@@ -279,108 +243,18 @@ export const ParentRenewalCardModal: React.FC<ParentRenewalCardModalProps> = ({
               </div>
             </div>
 
-            {/* Section 1: Recharge & Credit Consumption Accounting */}
+            {/* Coach Focus Feedback during Period */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between border-b border-gray-100 pb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-2">
                 <div className="flex items-center gap-2">
                   <div className="w-2.5 h-2.5 bg-bvb-yellow rounded-full"></div>
                   <h4 className="font-black text-sm md:text-base text-gray-900 uppercase italic tracking-tight">
-                    一、课时充值与使用统计
+                    本阶段重点关注与成长记录 ({focusedTrainings.length} 次)
                   </h4>
                 </div>
-                <span className="text-[10px] font-bold text-gray-400">核算基准: &gt; 8节续费记录</span>
-              </div>
-
-              {/* Stat Cards */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <div className="bg-stone-50 border border-stone-200 rounded-2xl p-3.5 flex flex-col justify-between">
-                  <p className="text-[10px] font-black text-gray-400 uppercase tracking-wider flex items-center gap-1">
-                    <Calendar className="w-3 h-3 text-amber-500" /> 上次续费日期
-                  </p>
-                  <div className="mt-2">
-                    <p className="text-sm md:text-base font-black text-gray-900 font-mono">{primaryDate}</p>
-                    <p className="text-[9px] text-gray-500 font-bold mt-0.5">主充值: {primaryAmount} 节</p>
-                  </div>
-                </div>
-
-                <div className="bg-amber-50/60 border border-amber-200 rounded-2xl p-3.5 flex flex-col justify-between">
-                  <p className="text-[10px] font-black text-amber-700 uppercase tracking-wider flex items-center gap-1">
-                    <Award className="w-3 h-3 text-amber-600" /> 期间活动奖励
-                  </p>
-                  <div className="mt-2">
-                    <p className="text-base md:text-xl font-black text-amber-800 tabular-nums">+{bonusAmount} <span className="text-xs font-bold">节</span></p>
-                    <p className="text-[9px] text-amber-600 font-bold mt-0.5">总累计: {totalRecharged} 节</p>
-                  </div>
-                </div>
-
-                <div className="bg-gray-50 border border-gray-200 rounded-2xl p-3.5 flex flex-col justify-between">
-                  <p className="text-[10px] font-black text-gray-500 uppercase tracking-wider flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3 text-green-600" /> 本阶段课时消耗
-                  </p>
-                  <div className="mt-2">
-                    <p className="text-base md:text-xl font-black text-gray-900 tabular-nums">{consumedCredits} <span className="text-xs font-bold">节</span></p>
-                    <p className="text-[9px] text-gray-500 font-bold mt-0.5">打卡参训 {attendedCount} 场</p>
-                  </div>
-                </div>
-
-                <div className="bg-rose-50 border-2 border-rose-200 rounded-2xl p-3.5 flex flex-col justify-between shadow-xs">
-                  <p className="text-[10px] font-black text-rose-600 uppercase tracking-wider flex items-center gap-1">
-                    <AlertTriangle className="w-3 h-3 text-rose-500" /> 当前剩余课时
-                  </p>
-                  <div className="mt-2">
-                    <p className="text-xl md:text-2xl font-black text-rose-600 tabular-nums">{currentCredits} <span className="text-xs font-bold">节</span></p>
-                    <p className="text-[9px] text-rose-500 font-bold mt-0.5">需申请续费提醒</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Section 2: Attendance Statistics in Period */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-                <div className="flex items-center gap-2">
-                  <div className="w-2.5 h-2.5 bg-bvb-yellow rounded-full"></div>
-                  <h4 className="font-black text-sm md:text-base text-gray-900 uppercase italic tracking-tight">
-                    二、本阶段参训考勤总结 ({primaryDate} ~ 今)
-                  </h4>
-                </div>
-                <span className="text-[10px] font-bold text-gray-400">总计训练: {totalPeriodSessions} 场</span>
-              </div>
-
-              <div className="grid grid-cols-5 gap-1.5 md:gap-2 text-center">
-                <div className="bg-green-50/80 border border-green-200 rounded-xl p-2 md:p-2.5">
-                  <p className="text-[10px] font-black text-green-700 uppercase">实到(消耗课时)</p>
-                  <p className="text-xs md:text-base font-black text-green-800 mt-1">{attendedCount} 场 <span className="text-[10px] md:text-xs font-bold">({consumedCredits}节)</span></p>
-                </div>
-                <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-2 md:p-2.5">
-                  <p className="text-[10px] font-black text-amber-700 uppercase">请假次数</p>
-                  <p className="text-sm md:text-lg font-black text-amber-800 mt-1">{leaveCount}</p>
-                </div>
-                <div className="bg-rose-50/80 border border-rose-200 rounded-xl p-2 md:p-2.5">
-                  <p className="text-[10px] font-black text-rose-700 uppercase">伤停次数</p>
-                  <p className="text-sm md:text-lg font-black text-rose-800 mt-1">{injuryCount}</p>
-                </div>
-                <div className="bg-stone-50 border border-stone-200 rounded-xl p-2 md:p-2.5">
-                  <p className="text-[10px] font-black text-gray-600 uppercase">缺席次数</p>
-                  <p className="text-sm md:text-lg font-black text-gray-800 mt-1">{absentCount}</p>
-                </div>
-                <div className="bg-bvb-yellow/20 border border-bvb-yellow/40 rounded-xl p-2 md:p-2.5">
-                  <p className="text-[10px] font-black text-bvb-black uppercase">本期参训率</p>
-                  <p className="text-sm md:text-lg font-black text-bvb-black mt-1">{attendanceRate}%</p>
-                </div>
-              </div>
-            </div>
-
-            {/* Section 3: Coach Focus Feedback during Period */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-                <div className="flex items-center gap-2">
-                  <div className="w-2.5 h-2.5 bg-bvb-yellow rounded-full"></div>
-                  <h4 className="font-black text-sm md:text-base text-gray-900 uppercase italic tracking-tight">
-                    三、教练团队重点关注与成长记录 ({focusedTrainings.length} 次)
-                  </h4>
-                </div>
-                <span className="text-[10px] font-bold text-gray-400">Personalized Coaching Tracking</span>
+                <span className="text-[10px] font-bold text-gray-400 font-mono">
+                  {primaryDate} ~ 今 • Personalized Coaching Tracking
+                </span>
               </div>
 
               {focusedTrainings.length > 0 ? (

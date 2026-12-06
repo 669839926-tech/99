@@ -756,7 +756,7 @@ const WeeklyPlanEditor: React.FC<WeeklyPlanEditorProps> = ({
     );
 };
 
-const SessionDetailModal: React.FC<any> = ({ session, initialTab = 'attendance', teams, players, basicTechThemes = BASIC_TECH_THEMES, scenarioThemes = SCENARIO_THEMES, currentUser, users, allSessions = [], allAvailableDesigns = [], onViewPlanDetail, onUpdate, onDuplicate, onDelete, onClose }) => {
+const SessionDetailModal: React.FC<any> = ({ session, initialTab = 'attendance', teams, players, basicTechThemes = BASIC_TECH_THEMES, scenarioThemes = SCENARIO_THEMES, currentUser, users, allSessions = [], allAvailableDesigns = [], onViewPlanDetail, onUpdate, onUpdateOtherSession, onDuplicate, onDelete, onClose }) => {
     const [activeTab, setActiveTab] = useState<'info' | 'attendance' | 'log'>(initialTab);
     const teamPlayers = useMemo(() => players.filter((p: Player) => p.teamId === session.teamId), [players, session.teamId]);
     const team = useMemo(() => teams.find((t: Team) => t.id === session.teamId), [teams, session.teamId]);
@@ -1045,8 +1045,8 @@ const SessionDetailModal: React.FC<any> = ({ session, initialTab = 'attendance',
     const updateFocusNote = (playerId: string, field: 'technical' | 'mental' | 'resolved', value: any) => {
         setLocalSession(prev => {
             const notes = { ...(prev.focusedPlayerNotes || {}) };
-            if (!notes[playerId]) notes[playerId] = { technical: '', mental: '', resolved: false };
-            notes[playerId][field] = value;
+            const currentNote = notes[playerId] || { technical: '', mental: '', resolved: false };
+            notes[playerId] = { ...currentNote, [field]: value };
             return { ...prev, focusedPlayerNotes: notes };
         });
     };
@@ -2319,12 +2319,20 @@ const SessionDetailModal: React.FC<any> = ({ session, initialTab = 'attendance',
                                                                         <button
                                                                             type="button"
                                                                             onClick={() => {
-                                                                                const updatedPrevSession = { ...lastRecord.session };
-                                                                                const updatedNotes = { ...(updatedPrevSession.focusedPlayerNotes || {}) };
-                                                                                const currentNote = updatedNotes[pid] || { technical: '', mental: '', resolved: false };
-                                                                                updatedNotes[pid] = { ...currentNote, resolved: !lastRecord.note.resolved };
-                                                                                updatedPrevSession.focusedPlayerNotes = updatedNotes;
-                                                                                onUpdate(updatedPrevSession, updatedPrevSession.attendance || []);
+                                                                                const currentNotes = lastRecord.session.focusedPlayerNotes || {};
+                                                                                const currentNote = currentNotes[pid] || { technical: '', mental: '', resolved: false };
+                                                                                const updatedPrevSession: TrainingSession = {
+                                                                                    ...lastRecord.session,
+                                                                                    focusedPlayerNotes: {
+                                                                                        ...currentNotes,
+                                                                                        [pid]: { ...currentNote, resolved: !lastRecord.note.resolved }
+                                                                                    }
+                                                                                };
+                                                                                if (onUpdateOtherSession) {
+                                                                                    onUpdateOtherSession(updatedPrevSession, updatedPrevSession.attendance || []);
+                                                                                } else {
+                                                                                    onUpdate(updatedPrevSession, updatedPrevSession.attendance || []);
+                                                                                }
                                                                             }}
                                                                             className={`flex items-center gap-1 text-[10px] font-black px-2.5 py-1 rounded border transition-colors cursor-pointer ${
                                                                                 lastRecord.note.resolved 
@@ -4778,7 +4786,15 @@ const TrainingPlanner: React.FC<TrainingPlannerProps> = ({
                 allSessions={userManagedSessions} 
                 allAvailableDesigns={allAvailableDesigns}
                 onViewPlanDetail={setViewingPlanDetail}
-                onUpdate={(s: TrainingSession, att: AttendanceRecord[]) => { onUpdateTraining(s, att); setSelectedSession(s); }} 
+                onUpdate={(s: TrainingSession, att: AttendanceRecord[]) => {
+                    onUpdateTraining(s, att);
+                    if (selectedSession && s.id === selectedSession.id) {
+                        setSelectedSession(s);
+                    }
+                }}
+                onUpdateOtherSession={(s: TrainingSession, att: AttendanceRecord[]) => {
+                    onUpdateTraining(s, att);
+                }}
                 onDuplicate={(s: TrainingSession) => { setSessionToDuplicate(s); setDuplicateDate(new Date().toISOString().split('T')[0]); }} 
                 onDelete={(id: string) => { onDeleteTraining(id); setSelectedSession(null); }} 
                 onClose={() => { setSelectedSession(null); setSessionModalInitialTab('attendance'); }} 
