@@ -211,6 +211,13 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
     }
   };
 
+  const handlePatchData = useCallback(
+    (updater: (prev: CampusBootstrapResponse) => CampusBootstrapResponse) => {
+      setData((prev) => (prev ? updater(prev) : prev));
+    },
+    []
+  );
+
   const handleNavigateSubTab = (tab: CampusSubTab, schoolId?: string) => {
     setSelectedSchoolId(schoolId || null);
     setSubTab(tab);
@@ -451,6 +458,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   initialSchoolId={selectedSchoolId}
                   currentUserName={currentUser.name}
                   onRefresh={ensureSessionAndLoad}
+                  onPatchData={handlePatchData}
                   onError={setErrorMsg}
                 />
               )}
@@ -463,6 +471,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   coaches={data.coaches}
                   canEditCampus={data.canEditCampus}
                   onRefresh={ensureSessionAndLoad}
+                  onPatchData={handlePatchData}
                   onError={setErrorMsg}
                 />
               )}
@@ -478,6 +487,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   currentUserId={currentUser.id}
                   currentUserName={currentUser.name}
                   onRefresh={ensureSessionAndLoad}
+                  onPatchData={handlePatchData}
                   onError={setErrorMsg}
                 />
               )}
@@ -492,6 +502,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   coaches={data.coaches}
                   canEditCampus={data.canEditCampus}
                   onRefresh={ensureSessionAndLoad}
+                  onPatchData={handlePatchData}
                   onError={setErrorMsg}
                 />
               )}
@@ -504,6 +515,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   matches={data.matches}
                   canEditCampus={data.canEditCampus}
                   onRefresh={ensureSessionAndLoad}
+                  onPatchData={handlePatchData}
                   onError={setErrorMsg}
                 />
               )}
@@ -519,6 +531,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   canViewCosts={data.canViewCosts}
                   canEditCampus={data.canEditCampus}
                   onRefresh={ensureSessionAndLoad}
+                  onPatchData={handlePatchData}
                   onError={setErrorMsg}
                 />
               )}
@@ -530,6 +543,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   canViewCosts={data.canViewCosts}
                   canEditCampus={data.canEditCampus}
                   onRefresh={ensureSessionAndLoad}
+                  onPatchData={handlePatchData}
                   onError={setErrorMsg}
                 />
               )}
@@ -542,6 +556,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   canViewCosts={data.canViewCosts}
                   canEditCampus={data.canEditCampus}
                   onRefresh={ensureSessionAndLoad}
+                  onPatchData={handlePatchData}
                   onError={setErrorMsg}
                 />
               )}

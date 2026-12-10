@@ -17,6 +17,7 @@ import {
   CampusCharityType,
   CampusCharityPhoto,
   UserRole,
+  CampusBootstrapResponse,
 } from '../../types';
 import {
   createCampusCharity,
@@ -33,6 +34,7 @@ interface CampusCharityManagerProps {
   canViewCosts: boolean;
   canEditCampus: boolean;
   onRefresh: () => Promise<void>;
+  onPatchData?: (updater: (prev: CampusBootstrapResponse) => CampusBootstrapResponse) => void;
   onError: (msg: string) => void;
 }
 
@@ -53,6 +55,7 @@ export const CampusCharityManager: React.FC<CampusCharityManagerProps> = ({
   canViewCosts,
   canEditCampus,
   onRefresh,
+  onPatchData,
   onError,
 }) => {
   const activeSchools = useMemo(() => schools.filter((s) => !s.isArchived), [schools]);
@@ -224,16 +227,19 @@ export const CampusCharityManager: React.FC<CampusCharityManagerProps> = ({
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
-    setSubmitting(true);
+    const target = deleteTarget;
+    if (!target) return;
+    setDeleteTarget(null);
+    onPatchData?.((prev) => ({
+      ...prev,
+      charityActivities: prev.charityActivities.filter((item) => item.id !== target.id),
+    }));
     try {
-      await deleteCampusCharity(token, deleteTarget.id);
-      setDeleteTarget(null);
+      await deleteCampusCharity(token, target.id);
       await onRefresh();
     } catch (err: any) {
+      await onRefresh();
       onError(err?.message || '删除公益活动失败');
-    } finally {
-      setSubmitting(false);
     }
   };
 

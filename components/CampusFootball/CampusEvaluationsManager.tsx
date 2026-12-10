@@ -15,6 +15,7 @@ import {
   CampusSchool,
   CampusEvaluationReport,
   CampusEvaluationStatsSnapshot,
+  CampusBootstrapResponse,
 } from '../../types';
 import {
   fetchEvaluationSnapshot,
@@ -31,6 +32,7 @@ interface CampusEvaluationsManagerProps {
   canViewCosts: boolean;
   canEditCampus: boolean;
   onRefresh: () => Promise<void>;
+  onPatchData?: (updater: (prev: CampusBootstrapResponse) => CampusBootstrapResponse) => void;
   onError: (msg: string) => void;
 }
 
@@ -53,6 +55,7 @@ export const CampusEvaluationsManager: React.FC<CampusEvaluationsManagerProps> =
   canViewCosts,
   canEditCampus,
   onRefresh,
+  onPatchData,
   onError,
 }) => {
   const activeSchools = useMemo(() => schools.filter((s) => !s.isArchived), [schools]);
@@ -157,19 +160,22 @@ export const CampusEvaluationsManager: React.FC<CampusEvaluationsManagerProps> =
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
-    setSubmitting(true);
+    const target = deleteTarget;
+    if (!target) return;
+    setDeleteTarget(null);
+    if (previewReport?.id === target.id) {
+      setPreviewReport(null);
+    }
+    onPatchData?.((prev) => ({
+      ...prev,
+      evaluations: prev.evaluations.filter((item) => item.id !== target.id),
+    }));
     try {
-      await deleteCampusEvaluation(token, deleteTarget.id);
-      setDeleteTarget(null);
-      if (previewReport?.id === deleteTarget.id) {
-        setPreviewReport(null);
-      }
+      await deleteCampusEvaluation(token, target.id);
       await onRefresh();
     } catch (err: any) {
+      await onRefresh();
       onError(err?.message || '删除评估汇报失败');
-    } finally {
-      setSubmitting(false);
     }
   };
 

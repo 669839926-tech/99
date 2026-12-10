@@ -16,6 +16,7 @@ import {
   CampusResourceLog,
   CampusClubConflict,
   UserRole,
+  CampusBootstrapResponse,
 } from '../../types';
 import {
   createCampusResource,
@@ -34,6 +35,7 @@ interface CampusResourcesManagerProps {
   canViewCosts: boolean;
   canEditCampus: boolean;
   onRefresh: () => Promise<void>;
+  onPatchData?: (updater: (prev: CampusBootstrapResponse) => CampusBootstrapResponse) => void;
   onError: (msg: string) => void;
 }
 
@@ -48,6 +50,7 @@ export const CampusResourcesManager: React.FC<CampusResourcesManagerProps> = ({
   canViewCosts,
   canEditCampus,
   onRefresh,
+  onPatchData,
   onError,
 }) => {
   const activeSchools = useMemo(() => schools.filter((s) => !s.isArchived), [schools]);
@@ -252,16 +255,19 @@ export const CampusResourcesManager: React.FC<CampusResourcesManagerProps> = ({
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
-    setSubmitting(true);
+    const target = deleteTarget;
+    if (!target) return;
+    setDeleteTarget(null);
+    onPatchData?.((prev) => ({
+      ...prev,
+      resources: prev.resources.filter((item) => item.id !== target.id),
+    }));
     try {
-      await deleteCampusResource(token, deleteTarget.id);
-      setDeleteTarget(null);
+      await deleteCampusResource(token, target.id);
       await onRefresh();
     } catch (err: any) {
+      await onRefresh();
       onError(err?.message || '删除资源记录失败');
-    } finally {
-      setSubmitting(false);
     }
   };
 

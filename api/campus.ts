@@ -123,6 +123,15 @@ interface CampusWriteResult {
   updatedAt: string;
 }
 
+interface RecentlyWrittenCampusDB {
+  db: CampusDatabase;
+  writtenAtMs: number;
+  updatedAtMs: number;
+}
+
+let recentlyWrittenCampusDB: RecentlyWrittenCampusDB | null = null;
+let lastCloudUploadAtMs = 0;
+
 let lastSyncStatus: CampusSyncStatus = {
   cloudConfigured: Boolean(getBlobToken()),
   cloudSynced: false,
@@ -192,17 +201,30 @@ const ensureClubDBFresh = async (): Promise<void> => {
 };
 
 const readLocalCampusDB = (): CampusDatabase | null => {
-  const tmpTime = getFileMtime(TMP_CAMPUS_DB_PATH);
-  const localTime = getFileMtime(LOCAL_CAMPUS_DB_PATH);
-  if (tmpTime >= localTime && tmpTime > 0) {
-    const fromTmp = readJsonSafe(TMP_CAMPUS_DB_PATH);
-    if (fromTmp) return { ...emptyCampusDB(), ...fromTmp };
-  }
+  const fromTmp = readJsonSafe(TMP_CAMPUS_DB_PATH);
   const fromRoot = readJsonSafe(LOCAL_CAMPUS_DB_PATH);
+
+  if (fromTmp && fromRoot) {
+    const tmpUpdated = Date.parse(fromTmp.updatedAt || '') || 0;
+    const rootUpdated = Date.parse(fromRoot.updatedAt || '') || 0;
+    if (tmpUpdated > rootUpdated) return { ...emptyCampusDB(), ...fromTmp };
+    if (rootUpdated > tmpUpdated) return { ...emptyCampusDB(), ...fromRoot };
+    const tmpMtime = getFileMtime(TMP_CAMPUS_DB_PATH);
+    const rootMtime = getFileMtime(LOCAL_CAMPUS_DB_PATH);
+    return { ...emptyCampusDB(), ...(tmpMtime >= rootMtime ? fromTmp : fromRoot) };
+  }
+  if (fromTmp) return { ...emptyCampusDB(), ...fromTmp };
   if (fromRoot) return { ...emptyCampusDB(), ...fromRoot };
-  const fromTmpFallback = readJsonSafe(TMP_CAMPUS_DB_PATH);
-  if (fromTmpFallback) return { ...emptyCampusDB(), ...fromTmpFallback };
   return null;
+};
+
+const rememberCampusDB = (db: CampusDatabase) => {
+  const updatedAtMs = Date.parse(db.updatedAt || '') || Date.now();
+  recentlyWrittenCampusDB = {
+    db,
+    writtenAtMs: Date.now(),
+    updatedAtMs,
+  };
 };
 
 const fetchCloudCampusDB = async (token: string): Promise<CampusDatabase | null> => {
@@ -259,6 +281,7 @@ const uploadCampusDBToCloud = async (stamped: CampusDatabase, token: string): Pr
       access: 'public',
       addRandomSuffix: false,
       allowOverwrite: true,
+      cacheControlMaxAge: 60,
       contentType: 'application/json',
       token,
     }),
@@ -271,6 +294,7 @@ const uploadCampusDBToCloud = async (stamped: CampusDatabase, token: string): Pr
 const writeCampusDB = async (db: CampusDatabase): Promise<CampusWriteResult> => {
   const updatedAt = new Date().toISOString();
   const stamped: CampusDatabase = { ...db, updatedAt };
+  rememberCampusDB(stamped);
   const localOk = writeCampusDBLocal(stamped);
 
   const token = getBlobToken();
@@ -288,6 +312,7 @@ const writeCampusDB = async (db: CampusDatabase): Promise<CampusWriteResult> => 
 
   try {
     const { url } = await uploadCampusDBToCloud(stamped, token);
+    lastCloudUploadAtMs = Date.now();
     lastSyncStatus = {
       cloudConfigured: true,
       cloudSynced: true,
@@ -311,7 +336,15 @@ const writeCampusDB = async (db: CampusDatabase): Promise<CampusWriteResult> => 
 };
 
 const readCampusDB = async (): Promise<CampusDatabase> => {
-  const localData = readLocalCampusDB();
+  const diskLocal = readLocalCampusDB();
+  const diskTs = Date.parse(diskLocal?.updatedAt || '') || 0;
+  const memFresh =
+    recentlyWrittenCampusDB &&
+    Date.now() - recentlyWrittenCampusDB.writtenAtMs < 120000 &&
+    recentlyWrittenCampusDB.updatedAtMs >= diskTs
+      ? recentlyWrittenCampusDB.db
+      : null;
+  const localData = memFresh || diskLocal;
   const token = getBlobToken();
 
   if (!token) {
@@ -328,7 +361,7 @@ const readCampusDB = async (): Promise<CampusDatabase> => {
   try {
     const cloudData = await fetchCloudCampusDB(token);
     if (!cloudData) {
-      if (localData && countCampusRecords(localData) > 0) {
+      if (localData && (countCampusRecords(localData) > 0 || (localData.auditLogs || []).length > 0)) {
         // Cloud has no campus DB yet; push local data up immediately
         await writeCampusDB(localData);
         return localData;
@@ -344,6 +377,7 @@ const readCampusDB = async (): Promise<CampusDatabase> => {
     }
 
     if (!localData) {
+      rememberCampusDB(cloudData);
       writeCampusDBLocal(cloudData);
       lastSyncStatus = {
         cloudConfigured: true,
@@ -359,9 +393,28 @@ const readCampusDB = async (): Promise<CampusDatabase> => {
     const localTs = Date.parse(localData.updatedAt || '') || 0;
     const cloudCount = countCampusRecords(cloudData);
     const localCount = countCampusRecords(localData);
+    const isUntouchedEmptySeed =
+      localCount === 0 && (!Array.isArray(localData.auditLogs) || localData.auditLogs.length === 0);
 
-    // Cloud wins when cloud is newer, OR when local is an empty seed while cloud holds real records
-    if ((localCount === 0 && cloudCount > 0) || cloudTs > localTs) {
+    // If we wrote or deleted records within Vercel Blob's 60s CDN cache window, never let a stale CDN snapshot overwrite local
+    if (
+      recentlyWrittenCampusDB &&
+      Date.now() - recentlyWrittenCampusDB.writtenAtMs < 90000 &&
+      cloudTs < recentlyWrittenCampusDB.updatedAtMs
+    ) {
+      lastSyncStatus = {
+        cloudConfigured: true,
+        cloudSynced: lastSyncStatus.cloudSynced,
+        lastCloudSyncAt: lastSyncStatus.lastCloudSyncAt || recentlyWrittenCampusDB.db.updatedAt,
+        cloudError: lastSyncStatus.cloudError,
+        updatedAt: recentlyWrittenCampusDB.db.updatedAt,
+      };
+      return recentlyWrittenCampusDB.db;
+    }
+
+    // Cloud wins when local is an untouched empty seed (fresh container) OR cloud timestamp is strictly newer
+    if ((isUntouchedEmptySeed && cloudCount > 0) || cloudTs > localTs) {
+      rememberCampusDB(cloudData);
       writeCampusDBLocal(cloudData);
       lastSyncStatus = {
         cloudConfigured: true,
@@ -373,22 +426,20 @@ const readCampusDB = async (): Promise<CampusDatabase> => {
       return cloudData;
     }
 
-    // Local has newer edits than cloud -> self-heal cloud immediately
-    if (localTs > cloudTs && localCount >= cloudCount) {
-      await writeCampusDB(localData);
+    // Local is strictly newer than cloud (including DELETEs where localCount < cloudCount) -> sync up if needed
+    if (localTs > cloudTs) {
+      if (!lastSyncStatus.cloudSynced || Date.now() - lastCloudUploadAtMs > 65000) {
+        await writeCampusDB(localData);
+      } else {
+        lastSyncStatus = {
+          cloudConfigured: true,
+          cloudSynced: true,
+          lastCloudSyncAt: lastSyncStatus.lastCloudSyncAt || localData.updatedAt,
+          cloudError: null,
+          updatedAt: localData.updatedAt,
+        };
+      }
       return localData;
-    }
-
-    if (cloudCount > localCount) {
-      writeCampusDBLocal(cloudData);
-      lastSyncStatus = {
-        cloudConfigured: true,
-        cloudSynced: true,
-        lastCloudSyncAt: new Date().toISOString(),
-        cloudError: null,
-        updatedAt: cloudData.updatedAt,
-      };
-      return cloudData;
     }
 
     lastSyncStatus = {
@@ -873,6 +924,7 @@ export default async function campusHandler(req: any, res: any) {
         if (!cloudDb) {
           return res.status(404).json({ error: '云端暂未发现校园足球数据库文件' });
         }
+        rememberCampusDB(cloudDb);
         writeCampusDBLocal(cloudDb);
         lastSyncStatus = {
           cloudConfigured: true,

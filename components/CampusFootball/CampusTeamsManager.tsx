@@ -18,6 +18,7 @@ import {
   CampusTrainingType,
   CampusTeamWeeklySlot,
   UserRole,
+  CampusBootstrapResponse,
 } from '../../types';
 import {
   createCampusTeam,
@@ -34,6 +35,7 @@ interface CampusTeamsManagerProps {
   coaches: { id: string; name: string; role: UserRole }[];
   canEditCampus: boolean;
   onRefresh: () => Promise<void>;
+  onPatchData?: (updater: (prev: CampusBootstrapResponse) => CampusBootstrapResponse) => void;
   onError: (msg: string) => void;
 }
 
@@ -57,6 +59,7 @@ export const CampusTeamsManager: React.FC<CampusTeamsManagerProps> = ({
   coaches,
   canEditCampus,
   onRefresh,
+  onPatchData,
   onError,
 }) => {
   const activeSchools = useMemo(() => schools.filter((s) => !s.isArchived), [schools]);
@@ -65,6 +68,7 @@ export const CampusTeamsManager: React.FC<CampusTeamsManagerProps> = ({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [deleteTargetTeam, setDeleteTargetTeam] = useState<CampusTeam | null>(null);
 
   // Team Form State
   const [draft, setDraft] = useState<Partial<CampusTeam>>({
@@ -149,15 +153,27 @@ export const CampusTeamsManager: React.FC<CampusTeamsManagerProps> = ({
     }
   };
 
-  const handleDeleteTeam = async (team: CampusTeam) => {
-    if (!window.confirm(`确定要删除校队「${team.name}」吗？队内球员将自动移入学校未分队待选池。`)) {
-      return;
-    }
+  const handleDeleteTeam = (team: CampusTeam) => {
+    setDeleteTargetTeam(team);
+  };
+
+  const handleConfirmDeleteTeam = async () => {
+    const target = deleteTargetTeam;
+    if (!target) return;
+    setDeleteTargetTeam(null);
+    if (selectedTeamId === target.id) setSelectedTeamId(null);
+    if (rosterTeam?.id === target.id) setRosterTeam(null);
+    if (historyTeam?.id === target.id) setHistoryTeam(null);
+    onPatchData?.((prev) => ({
+      ...prev,
+      teams: prev.teams.filter((t) => t.id !== target.id),
+      players: prev.players.map((p) => (p.teamId === target.id ? { ...p, teamId: undefined } : p)),
+    }));
     try {
-      await deleteCampusTeam(token, team.id);
-      if (selectedTeamId === team.id) setSelectedTeamId(null);
+      await deleteCampusTeam(token, target.id);
       await onRefresh();
     } catch (err: any) {
+      await onRefresh();
       onError(err.message || '删除校队失败');
     }
   };
@@ -668,6 +684,33 @@ export const CampusTeamsManager: React.FC<CampusTeamsManagerProps> = ({
                   </div>
                 ))
               )}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Delete Team Confirmation Modal */}
+      {deleteTargetTeam && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4">
+            <h3 className="text-base font-black text-gray-900">确认删除校队？</h3>
+            <p className="text-xs text-gray-600">
+              确定要删除校队「{deleteTargetTeam.name}」吗？队内球员将自动移入学校未分队待选池，操作将写入审计日志。
+            </p>
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetTeam(null)}
+                className="px-4 py-2 border border-gray-200 rounded-lg text-xs font-bold text-gray-600 hover:bg-gray-50"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteTeam}
+                className="px-4 py-2 bg-red-600 text-white rounded-lg text-xs font-black hover:bg-red-700"
+              >
+                确认删除
+              </button>
             </div>
           </div>
         </div>

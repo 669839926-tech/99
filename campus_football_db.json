@@ -1,6 +1,30 @@
 {
   "schools": [
     {
+      "id": "cs-1796912167215-ab60",
+      "name": "镇远县第一小学",
+      "schoolType": "小学",
+      "address": "",
+      "schoolPrincipal": "",
+      "contactName": "",
+      "contactPhone": "",
+      "cooperationStartDate": "2026-09-23",
+      "cooperationCycle": "1学年",
+      "clubLeadId": "u1",
+      "clubLeadName": "王浩宇",
+      "coachIds": [],
+      "cooperationType": "基础技术合作",
+      "cooperationContent": "",
+      "stageGoals": "",
+      "responsibilitiesAndScope": "",
+      "agreements": [],
+      "communicationLogs": [],
+      "status": "正常开展",
+      "isArchived": false,
+      "createdAt": "2026-12-10T14:16:07.215Z",
+      "updatedAt": "2026-12-10T14:16:07.215Z"
+    },
+    {
       "id": "cs-1796910729551-oxex",
       "name": "镇远县第二初级中学",
       "schoolType": "初中",
@@ -26,6 +50,25 @@
     }
   ],
   "teams": [
+    {
+      "id": "ct-1796911801618-yrzg",
+      "schoolId": "cs-1796910729551-oxex",
+      "name": "二中女队",
+      "category": "男校队",
+      "ageGroup": "初中组",
+      "gender": "女",
+      "coachId": "u1",
+      "coachName": "王浩宇",
+      "assistantCoachIds": [],
+      "teamGoals": "",
+      "tacticalModel": "",
+      "weeklySchedule": [],
+      "stageTrainingFocus": "",
+      "rosterHistory": [],
+      "status": "active",
+      "createdAt": "2026-12-10T14:10:01.618Z",
+      "updatedAt": "2026-12-10T14:10:10.492Z"
+    },
     {
       "id": "ct-1796910756115-roam",
       "schoolId": "cs-1796910729551-oxex",
@@ -53,6 +96,149 @@
   "evaluations": [],
   "charityActivities": [],
   "auditLogs": [
+    {
+      "id": "audit-1796913032574-v9qwl",
+      "timestamp": "2026-12-10T14:30:32.574Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796913031921-fylai",
+      "summary": "删除校园球员「__verify_delete_player__」"
+    },
+    {
+      "id": "audit-1796913031922-y1643",
+      "timestamp": "2026-12-10T14:30:31.922Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796913031921-fylai",
+      "summary": "新增校园球员「__verify_delete_player__」"
+    },
+    {
+      "id": "audit-1796913030829-kew92",
+      "timestamp": "2026-12-10T14:30:30.829Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusTeam",
+      "targetId": "ct-1796913030143-53vn",
+      "summary": "删除校队「__verify_delete_team__」"
+    },
+    {
+      "id": "audit-1796913030143-tuf6o",
+      "timestamp": "2026-12-10T14:30:30.143Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusTeam",
+      "targetId": "ct-1796913030143-53vn",
+      "summary": "创建校队「__verify_delete_team__」"
+    },
+    {
+      "id": "audit-1796912436322-clp4q",
+      "timestamp": "2026-12-10T14:20:36.322Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796912415717-fpm87",
+      "summary": "删除校园球员「123」"
+    },
+    {
+      "id": "audit-1796912415717-lucav",
+      "timestamp": "2026-12-10T14:20:15.717Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796912415717-fpm87",
+      "summary": "新增校园球员「123」"
+    },
+    {
+      "id": "audit-1796912369383-xdmkc",
+      "timestamp": "2026-12-10T14:19:29.383Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusSchool",
+      "targetId": "cs-1796912274382-sldz",
+      "summary": "删除合作学校「12321」"
+    },
+    {
+      "id": "audit-1796912325777-d8r7l",
+      "timestamp": "2026-12-10T14:18:45.777Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusSchool",
+      "targetId": "cs-1796912260900-m5bh",
+      "summary": "删除合作学校「123」"
+    },
+    {
+      "id": "audit-1796912274382-3kpzm",
+      "timestamp": "2026-12-10T14:17:54.382Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusSchool",
+      "targetId": "cs-1796912274382-sldz",
+      "summary": "新增合作学校「12321」"
+    },
+    {
+      "id": "audit-1796912260900-qwa1a",
+      "timestamp": "2026-12-10T14:17:40.900Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusSchool",
+      "targetId": "cs-1796912260900-m5bh",
+      "summary": "新增合作学校「123」"
+    },
+    {
+      "id": "audit-1796912167215-cx6x8",
+      "timestamp": "2026-12-10T14:16:07.215Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusSchool",
+      "targetId": "cs-1796912167215-ab60",
+      "summary": "新增合作学校「镇远县第一小学」"
+    },
+    {
+      "id": "audit-1796911810492-68cfd",
+      "timestamp": "2026-12-10T14:10:10.492Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "UPDATE",
+      "entityType": "CampusTeam",
+      "targetId": "ct-1796911801618-yrzg",
+      "summary": "更新校队「二中女队」"
+    },
+    {
+      "id": "audit-1796911801618-oykpj",
+      "timestamp": "2026-12-10T14:10:01.618Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusTeam",
+      "targetId": "ct-1796911801618-yrzg",
+      "summary": "创建校队「二中女队」"
+    },
     {
       "id": "audit-1796910756115-g8fag",
       "timestamp": "2026-12-10T13:52:36.115Z",
@@ -197,5 +383,5 @@
       "summary": "新增合作学校「测试实验小学」"
     }
   ],
-  "updatedAt": "2026-12-10T14:08:40.477Z"
+  "updatedAt": "2026-12-10T14:30:32.574Z"
 }

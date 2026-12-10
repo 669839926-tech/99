@@ -25,6 +25,7 @@ import {
   CampusPlayer,
   CampusPlayerStatus,
   Position,
+  CampusBootstrapResponse,
 } from '../../types';
 import {
   createCampusPlayer,
@@ -46,6 +47,7 @@ interface CampusPlayersManagerProps {
   currentUserId: string;
   currentUserName: string;
   onRefresh: () => Promise<void>;
+  onPatchData?: (updater: (prev: CampusBootstrapResponse) => CampusBootstrapResponse) => void;
   onError: (msg: string) => void;
 }
 
@@ -137,6 +139,7 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
   currentUserId,
   currentUserName,
   onRefresh,
+  onPatchData,
   onError,
 }) => {
   const activeSchools = useMemo(() => schools.filter((s) => !s.isArchived), [schools]);
@@ -161,6 +164,7 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
   const [newEvalText, setNewEvalText] = useState('');
   const [newEvalStage, setNewEvalStage] = useState('阶段评估');
   const [submitting, setSubmitting] = useState(false);
+  const [deleteTargetPlayer, setDeleteTargetPlayer] = useState<CampusPlayer | null>(null);
 
   // Excel Import Wizard State
   const [isImportOpen, setIsImportOpen] = useState(false);
@@ -421,12 +425,28 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
     }
   };
 
-  const handleDeletePlayer = async (p: CampusPlayer) => {
-    if (!window.confirm(`确定要删除校园球员「${p.name}」档案吗？`)) return;
+  const handleDeletePlayer = (p: CampusPlayer) => {
+    setDeleteTargetPlayer(p);
+  };
+
+  const handleConfirmDeletePlayer = async () => {
+    const target = deleteTargetPlayer;
+    if (!target) return;
+    setDeleteTargetPlayer(null);
+    setSelectedIds((prev) => prev.filter((id) => id !== target.id));
+    if (editingPlayerId === target.id) {
+      setIsModalOpen(false);
+      setEditingPlayerId(null);
+    }
+    onPatchData?.((prev) => ({
+      ...prev,
+      players: prev.players.filter((item) => item.id !== target.id),
+    }));
     try {
-      await deleteCampusPlayer(token, p.id);
+      await deleteCampusPlayer(token, target.id);
       await onRefresh();
     } catch (err: any) {
+      await onRefresh();
       onError(err.message || '删除校园球员失败');
     }
   };
@@ -1499,6 +1519,34 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
                 className="px-5 py-2 bg-bvb-yellow text-bvb-black text-xs font-black rounded-xl hover:brightness-95 disabled:opacity-40"
               >
                 {importing ? '导入写入中...' : '确认批量导入'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Player Confirmation Modal */}
+      {deleteTargetPlayer && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4">
+            <h3 className="text-base font-black text-gray-900">确认删除校园球员档案？</h3>
+            <p className="text-xs text-gray-600">
+              确定要永久删除校园球员「{deleteTargetPlayer.name}」档案吗？操作将写入审计日志。
+            </p>
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetPlayer(null)}
+                className="px-4 py-2 border border-gray-200 rounded-lg text-xs font-bold text-gray-600 hover:bg-gray-50"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeletePlayer}
+                className="px-4 py-2 bg-red-600 text-white rounded-lg text-xs font-black hover:bg-red-700"
+              >
+                确认删除
               </button>
             </div>
           </div>

@@ -29,6 +29,7 @@ import {
   CampusResourceLog,
   CampusEvaluationReport,
   UserRole,
+  CampusBootstrapResponse,
 } from '../../types';
 import {
   createCampusSchool,
@@ -51,6 +52,7 @@ interface CampusSchoolsManagerProps {
   initialSchoolId?: string | null;
   currentUserName: string;
   onRefresh: () => Promise<void>;
+  onPatchData?: (updater: (prev: CampusBootstrapResponse) => CampusBootstrapResponse) => void;
   onError: (msg: string) => void;
 }
 
@@ -106,6 +108,7 @@ export const CampusSchoolsManager: React.FC<CampusSchoolsManagerProps> = ({
   initialSchoolId,
   currentUserName,
   onRefresh,
+  onPatchData,
   onError,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -118,6 +121,7 @@ export const CampusSchoolsManager: React.FC<CampusSchoolsManagerProps> = ({
   const [editingSchoolId, setEditingSchoolId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Partial<CampusSchool>>(emptySchoolDraft());
   const [submitting, setSubmitting] = useState(false);
+  const [deleteTargetSchool, setDeleteTargetSchool] = useState<CampusSchool | null>(null);
 
   // Agreement & Comm Log inline inputs
   const [newAgreementName, setNewAgreementName] = useState('');
@@ -212,15 +216,24 @@ export const CampusSchoolsManager: React.FC<CampusSchoolsManagerProps> = ({
     }
   };
 
-  const handleDeleteSchool = async (school: CampusSchool) => {
-    if (!window.confirm(`警告：确定要永久删除合作学校「${school.name}」档案吗？建议优先使用“归档”。`)) {
-      return;
-    }
+  const handleDeleteSchool = (school: CampusSchool) => {
+    setDeleteTargetSchool(school);
+  };
+
+  const handleConfirmDeleteSchool = async () => {
+    const target = deleteTargetSchool;
+    if (!target) return;
+    setDeleteTargetSchool(null);
+    if (selectedSchoolId === target.id) setSelectedSchoolId(null);
+    onPatchData?.((prev) => ({
+      ...prev,
+      schools: prev.schools.filter((s) => s.id !== target.id),
+    }));
     try {
-      await deleteCampusSchool(token, school.id);
-      if (selectedSchoolId === school.id) setSelectedSchoolId(null);
+      await deleteCampusSchool(token, target.id);
       await onRefresh();
     } catch (err: any) {
+      await onRefresh();
       onError(err.message || '删除合作学校失败');
     }
   };
@@ -589,6 +602,37 @@ export const CampusSchoolsManager: React.FC<CampusSchoolsManagerProps> = ({
 
         {/* School Edit Modal (reuse below) */}
         {isModalOpen && renderSchoolModal()}
+        {deleteTargetSchool && renderDeleteSchoolModal()}
+      </div>
+    );
+  }
+
+  function renderDeleteSchoolModal() {
+    if (!deleteTargetSchool) return null;
+    return (
+      <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4">
+          <h3 className="text-base font-black text-gray-900">确认删除合作学校档案？</h3>
+          <p className="text-xs text-gray-600">
+            警告：确定要永久删除合作学校「{deleteTargetSchool.name}」档案吗？建议优先使用“归档”，删除操作将写入审计日志。
+          </p>
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setDeleteTargetSchool(null)}
+              className="px-4 py-2 border border-gray-200 rounded-lg text-xs font-bold text-gray-600 hover:bg-gray-50"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmDeleteSchool}
+              className="px-4 py-2 bg-red-600 text-white rounded-lg text-xs font-black hover:bg-red-700"
+            >
+              确认删除
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -1023,6 +1067,7 @@ export const CampusSchoolsManager: React.FC<CampusSchoolsManagerProps> = ({
       )}
 
       {isModalOpen && renderSchoolModal()}
+      {deleteTargetSchool && renderDeleteSchoolModal()}
     </div>
   );
 };

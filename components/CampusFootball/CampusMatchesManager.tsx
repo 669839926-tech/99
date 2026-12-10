@@ -14,6 +14,7 @@ import {
   CampusPlayer,
   CampusMatch,
   CampusMatchPlayerPerf,
+  CampusBootstrapResponse,
 } from '../../types';
 import {
   createCampusMatch,
@@ -29,6 +30,7 @@ interface CampusMatchesManagerProps {
   matches: CampusMatch[];
   canEditCampus: boolean;
   onRefresh: () => Promise<void>;
+  onPatchData?: (updater: (prev: CampusBootstrapResponse) => CampusBootstrapResponse) => void;
   onError: (msg: string) => void;
 }
 
@@ -40,6 +42,7 @@ export const CampusMatchesManager: React.FC<CampusMatchesManagerProps> = ({
   matches,
   canEditCampus,
   onRefresh,
+  onPatchData,
   onError,
 }) => {
   const activeSchools = useMemo(() => schools.filter((s) => !s.isArchived), [schools]);
@@ -53,6 +56,7 @@ export const CampusMatchesManager: React.FC<CampusMatchesManagerProps> = ({
   const [adjMinute, setAdjMinute] = useState('');
   const [adjNote, setAdjNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [deleteTargetMatch, setDeleteTargetMatch] = useState<CampusMatch | null>(null);
 
   const filteredMatches = useMemo(() => {
     return matches
@@ -195,12 +199,27 @@ export const CampusMatchesManager: React.FC<CampusMatchesManagerProps> = ({
     }
   };
 
-  const handleDeleteMatch = async (m: CampusMatch) => {
-    if (!window.confirm(`确定要删除校园比赛「${m.title}」记录吗？`)) return;
+  const handleDeleteMatch = (m: CampusMatch) => {
+    setDeleteTargetMatch(m);
+  };
+
+  const handleConfirmDeleteMatch = async () => {
+    const target = deleteTargetMatch;
+    if (!target) return;
+    setDeleteTargetMatch(null);
+    if (editingId === target.id) {
+      setIsModalOpen(false);
+      setEditingId(null);
+    }
+    onPatchData?.((prev) => ({
+      ...prev,
+      matches: prev.matches.filter((item) => item.id !== target.id),
+    }));
     try {
-      await deleteCampusMatch(token, m.id);
+      await deleteCampusMatch(token, target.id);
       await onRefresh();
     } catch (err: any) {
+      await onRefresh();
       onError(err.message || '删除校园比赛失败');
     }
   };
@@ -564,6 +583,33 @@ export const CampusMatchesManager: React.FC<CampusMatchesManagerProps> = ({
                 )}
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Delete Match Confirmation Modal */}
+      {deleteTargetMatch && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4">
+            <h3 className="text-base font-black text-gray-900">确认删除校园比赛记录？</h3>
+            <p className="text-xs text-gray-600">
+              确定要永久删除「{deleteTargetMatch.title}」（{deleteTargetMatch.date}）吗？操作将写入审计日志。
+            </p>
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetMatch(null)}
+                className="px-4 py-2 border border-gray-200 rounded-lg text-xs font-bold text-gray-600 hover:bg-gray-50"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteMatch}
+                className="px-4 py-2 bg-red-600 text-white rounded-lg text-xs font-black hover:bg-red-700"
+              >
+                确认删除
+              </button>
+            </div>
           </div>
         </div>
       )}
