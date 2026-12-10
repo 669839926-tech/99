@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   School,
@@ -12,7 +12,6 @@ import {
   ShieldCheck,
   RefreshCw,
   FileSearch,
-  Lock,
   Loader2,
   X,
   AlertCircle,
@@ -58,102 +57,52 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showAuditModal, setShowAuditModal] = useState(false);
+  const autoAuthAttemptedRef = useRef<string | null>(null);
 
-  // Fallback inline session unlock state (only shown if token was not obtained at login)
-  const [unlockUsername, setUnlockUsername] = useState(currentUser.username || '');
-  const [unlockPassword, setUnlockPassword] = useState('');
-  const [unlocking, setUnlocking] = useState(false);
+  const ensureSessionAndLoad = useCallback(async () => {
+    if (currentUser.role === 'parent') {
+      setErrorMsg('家长账号无权访问校园足球共建板块。');
+      return;
+    }
 
-  const loadBootstrap = useCallback(async () => {
-    if (!campusToken) return;
     setLoading(true);
     setErrorMsg(null);
     try {
-      const payload = await fetchCampusBootstrap(campusToken);
+      let activeToken = campusToken;
+      if (!activeToken) {
+        if (!currentUser.username || !currentUser.password) {
+          throw new Error('当前登录状态缺少凭据信息，请退出后重新登录青训系统。');
+        }
+        const authRes = await authenticateCampusUser(currentUser.username, currentUser.password);
+        activeToken = authRes.token;
+        onTokenAcquired(activeToken);
+      }
+      const payload = await fetchCampusBootstrap(activeToken);
       setData(payload);
     } catch (err: any) {
       setErrorMsg(err?.message || '校园足球共建数据加载失败');
     } finally {
       setLoading(false);
     }
-  }, [campusToken]);
+  }, [campusToken, currentUser.password, currentUser.role, currentUser.username, onTokenAcquired]);
 
   useEffect(() => {
     if (campusToken) {
-      loadBootstrap();
+      ensureSessionAndLoad();
+      return;
     }
-  }, [campusToken, loadBootstrap]);
-
-  const handleUnlockSession = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setUnlocking(true);
-    setErrorMsg(null);
-    try {
-      const res = await authenticateCampusUser(unlockUsername.trim(), unlockPassword);
-      onTokenAcquired(res.token);
-      setUnlockPassword('');
-    } catch (err: any) {
-      setErrorMsg(err?.message || '身份核验失败，请确认账号密码后重试');
-    } finally {
-      setUnlocking(false);
+    // Automatically synchronize session using the already-authenticated club user without prompting again
+    const userKey = `${currentUser.id}:${currentUser.username}`;
+    if (autoAuthAttemptedRef.current !== userKey) {
+      autoAuthAttemptedRef.current = userKey;
+      ensureSessionAndLoad();
     }
-  };
+  }, [campusToken, currentUser.id, currentUser.username, ensureSessionAndLoad]);
 
   const handleNavigateSubTab = (tab: CampusSubTab, schoolId?: string) => {
     setSelectedSchoolId(schoolId || null);
     setSubTab(tab);
   };
-
-  if (!campusToken) {
-    return (
-      <div className="max-w-md mx-auto my-12 bg-white border border-gray-200 rounded-2xl p-6 shadow-sm space-y-5">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-bvb-black text-bvb-yellow flex items-center justify-center shrink-0">
-            <Lock className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-black text-gray-900">校园足球共建安全会话核验</h2>
-            <p className="text-xs text-gray-500">验证当前教练/管理员身份以签发服务端作用域令牌</p>
-          </div>
-        </div>
-        {errorMsg && (
-          <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 font-bold">
-            {errorMsg}
-          </div>
-        )}
-        <form onSubmit={handleUnlockSession} className="space-y-3 text-xs">
-          <div>
-            <label className="block font-bold text-gray-700 mb-1">系统用户名</label>
-            <input
-              type="text"
-              required
-              value={unlockUsername}
-              onChange={(e) => setUnlockUsername(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg font-bold"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-gray-700 mb-1">登录密码</label>
-            <input
-              type="password"
-              required
-              value={unlockPassword}
-              onChange={(e) => setUnlockPassword(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg font-bold"
-              placeholder="请输入账号密码"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={unlocking}
-            className="w-full py-2.5 bg-bvb-black text-bvb-yellow font-black rounded-lg hover:bg-gray-900 disabled:opacity-50"
-          >
-            {unlocking ? '正在核验...' : '核验并进入校园足球共建'}
-          </button>
-        </form>
-      </div>
-    );
-  }
 
   const roleScopeLabel = data?.canManageAllSchools
     ? '青训总监 / 管理员 · 全局与成本权限'
@@ -197,7 +146,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
             </button>
           )}
           <button
-            onClick={loadBootstrap}
+            onClick={ensureSessionAndLoad}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-bvb-yellow text-bvb-black rounded-lg text-xs font-black hover:bg-yellow-400 disabled:opacity-50"
           >
@@ -214,9 +163,17 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
-          <button onClick={() => setErrorMsg(null)} className="text-red-500 hover:text-red-800">
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={ensureSessionAndLoad}
+              className="px-3 py-1 bg-red-600 text-white rounded-lg font-bold hover:bg-red-700"
+            >
+              重试
+            </button>
+            <button onClick={() => setErrorMsg(null)} className="text-red-500 hover:text-red-800">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -278,11 +235,11 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
               <Loader2 className="w-8 h-8 text-bvb-yellow animate-spin mb-3" />
               正在加载校园足球共建数据...
             </div>
-          ) : !data ? (
+          ) : !data || !campusToken ? (
             <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center text-gray-500 text-xs space-y-3">
               <p>未能读取到校园足球共建数据。</p>
               <button
-                onClick={loadBootstrap}
+                onClick={ensureSessionAndLoad}
                 className="px-4 py-2 bg-bvb-black text-bvb-yellow font-bold rounded-lg"
               >
                 重新加载
@@ -319,7 +276,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   canEditCampus={data.canEditCampus}
                   initialSchoolId={selectedSchoolId}
                   currentUserName={currentUser.name}
-                  onRefresh={loadBootstrap}
+                  onRefresh={ensureSessionAndLoad}
                   onError={setErrorMsg}
                 />
               )}
@@ -331,7 +288,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   players={data.players}
                   coaches={data.coaches}
                   canEditCampus={data.canEditCampus}
-                  onRefresh={loadBootstrap}
+                  onRefresh={ensureSessionAndLoad}
                   onError={setErrorMsg}
                 />
               )}
@@ -346,7 +303,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   canExportPlayers={data.canExportPlayers}
                   currentUserId={currentUser.id}
                   currentUserName={currentUser.name}
-                  onRefresh={loadBootstrap}
+                  onRefresh={ensureSessionAndLoad}
                   onError={setErrorMsg}
                 />
               )}
@@ -360,7 +317,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   conflicts={data.conflicts}
                   coaches={data.coaches}
                   canEditCampus={data.canEditCampus}
-                  onRefresh={loadBootstrap}
+                  onRefresh={ensureSessionAndLoad}
                   onError={setErrorMsg}
                 />
               )}
@@ -372,7 +329,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   players={data.players}
                   matches={data.matches}
                   canEditCampus={data.canEditCampus}
-                  onRefresh={loadBootstrap}
+                  onRefresh={ensureSessionAndLoad}
                   onError={setErrorMsg}
                 />
               )}
@@ -387,7 +344,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   coaches={data.coaches}
                   canViewCosts={data.canViewCosts}
                   canEditCampus={data.canEditCampus}
-                  onRefresh={loadBootstrap}
+                  onRefresh={ensureSessionAndLoad}
                   onError={setErrorMsg}
                 />
               )}
@@ -398,7 +355,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   evaluations={data.evaluations}
                   canViewCosts={data.canViewCosts}
                   canEditCampus={data.canEditCampus}
-                  onRefresh={loadBootstrap}
+                  onRefresh={ensureSessionAndLoad}
                   onError={setErrorMsg}
                 />
               )}
@@ -410,7 +367,7 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
                   coaches={data.coaches}
                   canViewCosts={data.canViewCosts}
                   canEditCampus={data.canEditCampus}
-                  onRefresh={loadBootstrap}
+                  onRefresh={ensureSessionAndLoad}
                   onError={setErrorMsg}
                 />
               )}

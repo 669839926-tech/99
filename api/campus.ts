@@ -71,18 +71,37 @@ const readJsonSafe = (filePath: string): any | null => {
   return null;
 };
 
+const getFileMtime = (filePath: string): number => {
+  try {
+    if (!fs.existsSync(filePath)) return 0;
+    return fs.statSync(filePath).mtimeMs || 0;
+  } catch {
+    return 0;
+  }
+};
+
 const readClubDB = (): any => {
-  return readJsonSafe(TMP_CLUB_DB_PATH) || readJsonSafe(LOCAL_CLUB_DB_PATH) || {};
+  const tmpTime = getFileMtime(TMP_CLUB_DB_PATH);
+  const localTime = getFileMtime(LOCAL_CLUB_DB_PATH);
+  if (tmpTime >= localTime && tmpTime > 0) {
+    return readJsonSafe(TMP_CLUB_DB_PATH) || readJsonSafe(LOCAL_CLUB_DB_PATH) || {};
+  }
+  return readJsonSafe(LOCAL_CLUB_DB_PATH) || readJsonSafe(TMP_CLUB_DB_PATH) || {};
 };
 
 let campusBlobDisabled = false;
 
 const readCampusDB = async (): Promise<CampusDatabase> => {
-  const fromTmp = readJsonSafe(TMP_CAMPUS_DB_PATH);
-  if (fromTmp) return { ...emptyCampusDB(), ...fromTmp };
-
+  const tmpTime = getFileMtime(TMP_CAMPUS_DB_PATH);
+  const localTime = getFileMtime(LOCAL_CAMPUS_DB_PATH);
+  if (tmpTime >= localTime && tmpTime > 0) {
+    const fromTmp = readJsonSafe(TMP_CAMPUS_DB_PATH);
+    if (fromTmp) return { ...emptyCampusDB(), ...fromTmp };
+  }
   const fromRoot = readJsonSafe(LOCAL_CAMPUS_DB_PATH);
   if (fromRoot) return { ...emptyCampusDB(), ...fromRoot };
+  const fromTmpFallback = readJsonSafe(TMP_CAMPUS_DB_PATH);
+  if (fromTmpFallback) return { ...emptyCampusDB(), ...fromTmpFallback };
 
   const token = process.env.BLOB_READ_WRITE_TOKEN;
   if (!campusBlobDisabled && token && token.trim() !== '' && token !== 'YOUR_BLOB_TOKEN_HERE') {

@@ -9,6 +9,39 @@
   "charityActivities": [],
   "auditLogs": [
     {
+      "id": "audit-1796905696663-m9nz1",
+      "timestamp": "2026-12-10T12:28:16.663Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusSchool",
+      "targetId": "cs-1796905695934-az85",
+      "summary": "删除合作学校「临时测试校-已改」"
+    },
+    {
+      "id": "audit-1796905696316-z68kw",
+      "timestamp": "2026-12-10T12:28:16.316Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "UPDATE",
+      "entityType": "CampusSchool",
+      "targetId": "cs-1796905695934-az85",
+      "summary": "更新合作学校「临时测试校-已改」"
+    },
+    {
+      "id": "audit-1796905695934-s0s43",
+      "timestamp": "2026-12-10T12:28:15.934Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusSchool",
+      "targetId": "cs-1796905695934-az85",
+      "summary": "新增合作学校「临时测试校」"
+    },
+    {
       "id": "audit-1796882620566-zo07q",
       "timestamp": "2026-12-10T06:03:40.567Z",
       "userId": "u1",
@@ -97,5 +130,5 @@
       "summary": "新增合作学校「测试实验小学」"
     }
   ],
-  "updatedAt": "2026-12-10T11:16:11.049Z"
+  "updatedAt": "2026-12-10T12:28:16.664Z"
 }

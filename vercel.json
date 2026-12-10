@@ -2,6 +2,10 @@
   "version": 2,
   "rewrites": [
     {
+      "source": "/api/campus/(.*)",
+      "destination": "/api/campus?resource=$1"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/$1"
     },
