@@ -74,117 +74,129 @@ const Layout: React.FC<LayoutProps> = ({
   return (
     <div className="flex h-screen bg-gray-100 overflow-hidden font-sans">
       {/* Sidebar - Desktop */}
-      <aside className="hidden md:flex flex-col w-64 bg-bvb-black text-white h-full shadow-xl z-20">
-        <div className="p-6 flex items-center justify-center border-b border-gray-800">
-          <img src={appLogo} alt="Club Logo" className="w-16 h-16 object-contain mr-3" />
-          <div>
-            <h1 className="text-xl font-bold text-bvb-yellow tracking-tighter">顽石之光</h1>
-            <p className="text-xs text-gray-400">青训管理系统</p>
+      <aside className="hidden md:flex flex-col w-60 lg:w-64 bg-bvb-black text-white h-full shadow-xl z-20 shrink-0">
+        {/* Compact Brand Header */}
+        <div className="px-4 py-3.5 flex items-center border-b border-gray-800 shrink-0">
+          <img src={appLogo} alt="Club Logo" className="w-10 h-10 object-contain mr-3 shrink-0" />
+          <div className="min-w-0">
+            <h1 className="text-lg font-black text-bvb-yellow tracking-tight leading-tight">顽石之光</h1>
+            <p className="text-[11px] text-gray-400 leading-tight">青训管理系统</p>
           </div>
         </div>
 
-        {currentUser && (
-            <div className="px-6 py-4 border-b border-gray-800 flex items-center gap-3">
-                 <div className="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center text-bvb-yellow shrink-0">
-                     <User className="w-5 h-5" />
-                 </div>
-                 <div className="min-w-0">
-                     <p className="text-sm font-bold text-white truncate max-w-[120px]">{currentUser.name}</p>
-                     <p className="text-[10px] text-gray-400 uppercase font-bold">
-                         {currentUser.role === 'director' ? '青训总监' : currentUser.role === 'coach' ? '教练员' : currentUser.role === 'assistant_coach' ? '助教' : '家长'}
-                     </p>
-                     {currentUser.joiningDate && (
-                         <p className="text-[9px] text-bvb-yellow font-bold mt-0.5">
-                             已执教 {getCoachingTenure(currentUser.joiningDate)}
-                         </p>
-                     )}
-                 </div>
+        {/* Compact User & Cloud Sync Strip */}
+        <div className="px-4 py-2.5 border-b border-gray-800 space-y-2 shrink-0">
+          {currentUser && (
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-full bg-gray-800 flex items-center justify-center text-bvb-yellow shrink-0">
+                <User className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <p className="text-xs font-bold text-white truncate">{currentUser.name}</p>
+                  <span className="text-[10px] text-gray-400 font-bold shrink-0">
+                    {currentUser.role === 'director'
+                      ? '青训总监'
+                      : currentUser.role === 'coach'
+                        ? '教练员'
+                        : currentUser.role === 'assistant_coach'
+                          ? '助教'
+                          : '家长'}
+                  </span>
+                </div>
+                {currentUser.joiningDate && (
+                  <p className="text-[10px] text-bvb-yellow/90 font-semibold leading-tight">
+                    已执教 {getCoachingTenure(currentUser.joiningDate)}
+                  </p>
+                )}
+              </div>
             </div>
-        )}
-
-                <div className="px-6 py-3 border-b border-gray-800 space-y-2">
-             <div className="flex flex-col gap-1.5">
-                 <div className="flex items-center text-xs justify-between">
-                     {isSyncing ? (
-                          <div className="flex items-center text-bvb-yellow">
-                             <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                             <span className="font-semibold text-bvb-yellow">云端正在同步...</span>
-                          </div>
-                      ) : hasUnsavedChanges ? (
-                          <div className="flex items-center text-yellow-500">
-                             <Cloud className="w-3.5 h-3.5 mr-1.5 animate-pulse" />
-                             <span className="font-semibold text-yellow-500">有未同步的修改</span>
-                          </div>
-                      ) : (
-                          <div className="flex items-center text-green-400">
-                             <Cloud className="w-3.5 h-3.5 mr-1.5" />
-                             <span className="font-semibold text-green-400">云端已同步</span>
-                             <Check className="w-3 h-3 ml-1 text-green-400" />
-                          </div>
-                      )}
-                      
-                      {!isSyncing && hasUnsavedChanges && onManualSave && (
-                          <button 
-                              onClick={onManualSave}
-                              className="text-[10px] bg-bvb-yellow text-bvb-black px-2 py-0.5 rounded font-black hover:brightness-110 active:scale-95 transition-all shadow-md animate-bounce"
-                              title="点击立即上传保存数据"
-                          >
-                              立即同步
-                          </button>
-                      )}
-                 </div>
-                 
-                 {lastSavedTime && (
-                     <div className="text-[10px] text-gray-500 flex justify-between items-center bg-gray-900/40 px-2 py-0.5 rounded border border-gray-800/40 font-mono">
-                         <span>上次同步</span>
-                         <span className="font-semibold text-gray-400">{lastSavedTime}</span>
-                     </div>
-                 )}
-             </div>
-        </div>
-
-        <nav className="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              className={`w-full flex items-center p-3 rounded-lg transition-all duration-200 relative ${
-                activeTab === item.id
-                  ? 'bg-bvb-yellow text-bvb-black font-bold shadow-lg transform scale-105'
-                  : 'text-gray-300 hover:bg-gray-800 hover:text-white'
-              }`}
-            >
-              <item.icon className="w-5 h-5 mr-3" />
-              {item.label}
-              {item.id === 'dashboard' && hasNewAnnouncements && (
-                  <span className="absolute right-3 top-3 w-2.5 h-2.5 bg-red-500 rounded-full animate-pulse shadow-sm"></span>
-              )}
-            </button>
-          ))}
-        </nav>
-
-        <div className="p-4 border-t border-gray-800">
-          {hasViewPermission('settings') && (
-            <button 
-                onClick={() => setActiveTab('settings')}
-                className={`w-full flex items-center p-3 rounded-lg transition-colors mb-2 ${
-                activeTab === 'settings' 
-                ? 'bg-gray-800 text-bvb-yellow font-bold' 
-                : 'text-gray-400 hover:text-white'
-                }`}
-            >
-                <Settings className="w-5 h-5 mr-3" />
-                设置
-            </button>
           )}
 
-           <button 
-            onClick={onLogout}
-            className="w-full flex items-center p-3 text-red-400 hover:text-red-300 transition-colors hover:bg-red-900/20 rounded-lg"
-           >
-            <LogOut className="w-5 h-5 mr-3" />
-            登出
-          </button>
+          <div className="flex items-center justify-between gap-2 bg-gray-900/70 px-2.5 py-1.5 rounded-lg border border-gray-800/80 text-[11px]">
+            {isSyncing ? (
+              <div className="flex items-center text-bvb-yellow font-semibold">
+                <RefreshCw className="w-3 h-3 mr-1.5 animate-spin shrink-0" />
+                <span>同步中...</span>
+              </div>
+            ) : hasUnsavedChanges ? (
+              <div className="flex items-center text-yellow-500 font-semibold">
+                <Cloud className="w-3 h-3 mr-1.5 shrink-0" />
+                <span>待同步</span>
+              </div>
+            ) : (
+              <div className="flex items-center text-green-400 font-semibold">
+                <Cloud className="w-3 h-3 mr-1.5 shrink-0" />
+                <span>已同步</span>
+                <Check className="w-3 h-3 ml-1 shrink-0" />
+              </div>
+            )}
+
+            {!isSyncing && hasUnsavedChanges && onManualSave ? (
+              <button
+                onClick={onManualSave}
+                className="text-[10px] bg-bvb-yellow text-bvb-black px-2 py-0.5 rounded font-black hover:brightness-110 active:scale-95 transition-all"
+                title="点击立即上传保存数据"
+              >
+                立即同步
+              </button>
+            ) : (
+              lastSavedTime && (
+                <span className="text-[10px] text-gray-400 font-mono tabular-nums">{lastSavedTime}</span>
+              )
+            )}
+          </div>
+        </div>
+
+        {/* All Modules Visible Without Cramped Scrolling */}
+        <nav className="flex-1 px-3 py-2.5 space-y-1 overflow-y-auto custom-scrollbar">
+          {navItems.map((item) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveTab(item.id)}
+                className={`w-full flex items-center px-3 py-2 rounded-lg text-[13px] transition-colors relative ${
+                  isActive
+                    ? 'bg-bvb-yellow text-bvb-black font-black shadow-sm'
+                    : 'text-gray-300 font-medium hover:bg-gray-800 hover:text-white'
+                }`}
+              >
+                <item.icon className={`w-4 h-4 mr-2.5 shrink-0 ${isActive ? 'text-bvb-black' : 'text-gray-400'}`} />
+                <span className="truncate">{item.label}</span>
+                {item.id === 'dashboard' && hasNewAnnouncements && (
+                  <span className="ml-auto w-2 h-2 bg-red-500 rounded-full shrink-0" />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Compact Side-by-Side Footer */}
+        <div className="p-3 border-t border-gray-800 shrink-0">
+          <div className={`grid gap-2 ${hasViewPermission('settings') ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {hasViewPermission('settings') && (
+              <button
+                onClick={() => setActiveTab('settings')}
+                className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-bold transition-colors ${
+                  activeTab === 'settings'
+                    ? 'bg-gray-800 text-bvb-yellow'
+                    : 'bg-gray-900/60 text-gray-300 hover:bg-gray-800 hover:text-white'
+                }`}
+              >
+                <Settings className="w-4 h-4 shrink-0" />
+                <span>设置</span>
+              </button>
+            )}
+
+            <button
+              onClick={onLogout}
+              className="flex items-center justify-center gap-1.5 py-2 px-2.5 text-xs font-bold text-red-400 hover:text-red-300 bg-red-950/20 hover:bg-red-900/30 rounded-lg transition-colors"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span>登出</span>
+            </button>
+          </div>
         </div>
       </aside>
 
