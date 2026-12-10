@@ -9,6 +9,7 @@ import {
   CampusEvaluationReport,
   CampusEvaluationStatsSnapshot,
   CampusCharityActivity,
+  CampusSyncStatus,
   User,
 } from '../types';
 
@@ -20,6 +21,31 @@ export interface CampusAuthResult {
 const campusUrl = (resource: string, extraQuery?: Record<string, string>) => {
   const params = new URLSearchParams({ resource, ...(extraQuery || {}) });
   return `/api/campus?${params.toString()}`;
+};
+
+type SyncListener = (status: Partial<CampusSyncStatus>) => void;
+const syncListeners = new Set<SyncListener>();
+
+export const subscribeCampusSyncStatus = (listener: SyncListener): (() => void) => {
+  syncListeners.add(listener);
+  return () => {
+    syncListeners.delete(listener);
+  };
+};
+
+const emitSyncHeaders = (res: Response) => {
+  const syncedHeader = res.headers.get('X-Campus-Cloud-Synced');
+  if (syncedHeader === null) return;
+  const errRaw = res.headers.get('X-Campus-Cloud-Error');
+  const updatedAt = res.headers.get('X-Campus-Updated-At') || undefined;
+  const cloudSynced = syncedHeader === 'true';
+  const patch: Partial<CampusSyncStatus> = {
+    cloudSynced,
+    cloudError: errRaw ? decodeURIComponent(errRaw) : null,
+    updatedAt,
+    ...(cloudSynced ? { lastCloudSyncAt: new Date().toISOString() } : {}),
+  };
+  syncListeners.forEach((fn) => fn(patch));
 };
 
 const requestJson = async <T>(
@@ -36,9 +62,12 @@ const requestJson = async <T>(
   }
 
   const res = await fetch(url, {
+    cache: 'no-store',
     ...options,
     headers,
   });
+
+  emitSyncHeaders(res);
 
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -253,4 +282,48 @@ export const updateCampusCharity = (token: string, id: string, data: Partial<Cam
 export const deleteCampusCharity = (token: string, id: string) =>
   requestJson<{ success: boolean }>(campusUrl(`charity/${encodeURIComponent(id)}`), token, {
     method: 'DELETE',
+  });
+
+// --- Cloud Sync & Backups ---
+export interface CampusCloudSyncResponse {
+  success: boolean;
+  cloudSynced: boolean;
+  cloudError?: string | null;
+  updatedAt?: string;
+  recordCount?: number;
+  syncStatus?: CampusSyncStatus;
+}
+
+export interface CampusCloudBlobItem {
+  url: string;
+  downloadUrl?: string;
+  pathname: string;
+  size: number;
+  uploadedAt: string;
+}
+
+export const syncCampusToCloud = (token: string, direction: 'push' | 'pull' = 'push') =>
+  requestJson<CampusCloudSyncResponse>(campusUrl('sync-cloud'), token, {
+    method: 'POST',
+    body: JSON.stringify({ direction }),
+  });
+
+export const listCampusCloudBackups = (token: string) =>
+  requestJson<{ success: boolean; blobs: CampusCloudBlobItem[]; message?: string }>(
+    campusUrl('cloud-backups'),
+    token,
+    { method: 'GET' }
+  );
+
+export const createCampusCloudBackup = (token: string) =>
+  requestJson<{ success: boolean; pathname: string; url: string; message: string }>(
+    campusUrl('cloud-backup'),
+    token,
+    { method: 'POST' }
+  );
+
+export const restoreCampusCloudBackup = (token: string, url: string) =>
+  requestJson<CampusCloudSyncResponse>(campusUrl('cloud-restore'), token, {
+    method: 'POST',
+    body: JSON.stringify({ url }),
   });

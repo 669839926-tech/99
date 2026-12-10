@@ -1,6 +1,51 @@
 {
-  "schools": [],
-  "teams": [],
+  "schools": [
+    {
+      "id": "cs-1796910729551-oxex",
+      "name": "镇远县第二初级中学",
+      "schoolType": "初中",
+      "address": "",
+      "schoolPrincipal": "",
+      "contactName": "",
+      "contactPhone": "",
+      "cooperationStartDate": "2026-09-17",
+      "cooperationCycle": "1学年",
+      "clubLeadId": "u1",
+      "clubLeadName": "王浩宇",
+      "coachIds": [],
+      "cooperationType": "战略合作",
+      "cooperationContent": "",
+      "stageGoals": "",
+      "responsibilitiesAndScope": "",
+      "agreements": [],
+      "communicationLogs": [],
+      "status": "正常开展",
+      "isArchived": false,
+      "createdAt": "2026-12-10T13:52:09.551Z",
+      "updatedAt": "2026-12-10T13:52:09.551Z"
+    }
+  ],
+  "teams": [
+    {
+      "id": "ct-1796910756115-roam",
+      "schoolId": "cs-1796910729551-oxex",
+      "name": "二中男队",
+      "category": "男校队",
+      "ageGroup": "初中组",
+      "gender": "男",
+      "coachId": "u1",
+      "coachName": "王浩宇",
+      "assistantCoachIds": [],
+      "teamGoals": "",
+      "tacticalModel": "",
+      "weeklySchedule": [],
+      "stageTrainingFocus": "",
+      "rosterHistory": [],
+      "status": "active",
+      "createdAt": "2026-12-10T13:52:36.115Z",
+      "updatedAt": "2026-12-10T13:52:36.115Z"
+    }
+  ],
   "players": [],
   "trainings": [],
   "matches": [],
@@ -8,6 +53,28 @@
   "evaluations": [],
   "charityActivities": [],
   "auditLogs": [
+    {
+      "id": "audit-1796910756115-g8fag",
+      "timestamp": "2026-12-10T13:52:36.115Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusTeam",
+      "targetId": "ct-1796910756115-roam",
+      "summary": "创建校队「二中男队」"
+    },
+    {
+      "id": "audit-1796910729551-fr7io",
+      "timestamp": "2026-12-10T13:52:09.551Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusSchool",
+      "targetId": "cs-1796910729551-oxex",
+      "summary": "新增合作学校「镇远县第二初级中学」"
+    },
     {
       "id": "audit-1796905696663-m9nz1",
       "timestamp": "2026-12-10T12:28:16.663Z",
@@ -130,5 +197,5 @@
       "summary": "新增合作学校「测试实验小学」"
     }
   ],
-  "updatedAt": "2026-12-10T12:28:16.664Z"
+  "updatedAt": "2026-12-10T14:08:40.477Z"
 }

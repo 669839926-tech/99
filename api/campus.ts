@@ -19,6 +19,7 @@ import type {
   CampusBootstrapResponse,
   CampusRosterHistoryRecord,
   CampusEvaluationStatsSnapshot,
+  CampusSyncStatus,
 } from '../types';
 
 export interface CampusDatabase {
@@ -80,6 +81,57 @@ const getFileMtime = (filePath: string): number => {
   }
 };
 
+const getBlobToken = (): string | null => {
+  const token = process.env.BLOB_READ_WRITE_TOKEN;
+  if (!token || token.trim() === '' || token === 'YOUR_BLOB_TOKEN_HERE') {
+    return null;
+  }
+  return token.trim();
+};
+
+const withTimeout = <T>(promise: Promise<T>, ms: number, label = 'Operation'): Promise<T> => {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${label} timeout (${ms}ms)`)), ms)),
+  ]);
+};
+
+const cacheBustUrl = (url: string): string => {
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}t=${Date.now()}`;
+};
+
+const countCampusRecords = (db?: Partial<CampusDatabase> | null): number => {
+  if (!db) return 0;
+  return (
+    (Array.isArray(db.schools) ? db.schools.length : 0) +
+    (Array.isArray(db.teams) ? db.teams.length : 0) +
+    (Array.isArray(db.players) ? db.players.length : 0) +
+    (Array.isArray(db.trainings) ? db.trainings.length : 0) +
+    (Array.isArray(db.matches) ? db.matches.length : 0) +
+    (Array.isArray(db.resources) ? db.resources.length : 0) +
+    (Array.isArray(db.evaluations) ? db.evaluations.length : 0) +
+    (Array.isArray(db.charityActivities) ? db.charityActivities.length : 0)
+  );
+};
+
+interface CampusWriteResult {
+  localOk: boolean;
+  cloudSynced: boolean;
+  cloudUrl?: string;
+  cloudError?: string | null;
+  updatedAt: string;
+}
+
+let lastSyncStatus: CampusSyncStatus = {
+  cloudConfigured: Boolean(getBlobToken()),
+  cloudSynced: false,
+  lastCloudSyncAt: null,
+  cloudError: null,
+};
+
+let lastClubCloudCheckAt = 0;
+
 const readClubDB = (): any => {
   const tmpTime = getFileMtime(TMP_CLUB_DB_PATH);
   const localTime = getFileMtime(LOCAL_CLUB_DB_PATH);
@@ -89,9 +141,57 @@ const readClubDB = (): any => {
   return readJsonSafe(LOCAL_CLUB_DB_PATH) || readJsonSafe(TMP_CLUB_DB_PATH) || {};
 };
 
-let campusBlobDisabled = false;
+const ensureClubDBFresh = async (): Promise<void> => {
+  const localClub = readClubDB();
+  const hasUsers = Array.isArray(localClub?.users) && localClub.users.length > 0;
+  const now = Date.now();
+  if (hasUsers && now - lastClubCloudCheckAt < 15000) return;
 
-const readCampusDB = async (): Promise<CampusDatabase> => {
+  const token = getBlobToken();
+  if (!token) return;
+  lastClubCloudCheckAt = now;
+
+  try {
+    const { blobs } = await withTimeout(list({ prefix: 'football_manager_db', token }), 5000, 'Club blob list');
+    if (!blobs || blobs.length === 0) return;
+    const sorted = [...blobs].sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime());
+    const primary = sorted.find((b) => b.pathname === 'football_manager_db.json') || sorted[0];
+    if (!primary) return;
+
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(cacheBustUrl(primary.url), { cache: 'no-store', signal: controller.signal });
+    clearTimeout(tid);
+    if (!res.ok) return;
+    const cloudClub = await res.json();
+    if (!cloudClub || typeof cloudClub !== 'object') return;
+
+    const localPlayersCount = Array.isArray(localClub?.players) ? localClub.players.length : 0;
+    const cloudPlayersCount = Array.isArray(cloudClub?.players) ? cloudClub.players.length : 0;
+    const shouldUpdateLocal = !hasUsers || cloudPlayersCount > localPlayersCount || !fs.existsSync(TMP_CLUB_DB_PATH);
+    if (shouldUpdateLocal) {
+      const jsonStr = JSON.stringify(cloudClub, null, 2);
+      try {
+        fs.writeFileSync(LOCAL_CLUB_DB_PATH + '.tmp', jsonStr, 'utf-8');
+        fs.renameSync(LOCAL_CLUB_DB_PATH + '.tmp', LOCAL_CLUB_DB_PATH);
+      } catch {
+        // Ignore read-only root
+      }
+      try {
+        const tmpDir = path.dirname(TMP_CLUB_DB_PATH);
+        if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+        fs.writeFileSync(TMP_CLUB_DB_PATH + '.tmp', jsonStr, 'utf-8');
+        fs.renameSync(TMP_CLUB_DB_PATH + '.tmp', TMP_CLUB_DB_PATH);
+      } catch {
+        // Ignore /tmp error
+      }
+    }
+  } catch (err: any) {
+    console.warn('[Campus API] Club DB cloud refresh skipped:', err?.message || err);
+  }
+};
+
+const readLocalCampusDB = (): CampusDatabase | null => {
   const tmpTime = getFileMtime(TMP_CAMPUS_DB_PATH);
   const localTime = getFileMtime(LOCAL_CAMPUS_DB_PATH);
   if (tmpTime >= localTime && tmpTime > 0) {
@@ -102,36 +202,36 @@ const readCampusDB = async (): Promise<CampusDatabase> => {
   if (fromRoot) return { ...emptyCampusDB(), ...fromRoot };
   const fromTmpFallback = readJsonSafe(TMP_CAMPUS_DB_PATH);
   if (fromTmpFallback) return { ...emptyCampusDB(), ...fromTmpFallback };
+  return null;
+};
 
-  const token = process.env.BLOB_READ_WRITE_TOKEN;
-  if (!campusBlobDisabled && token && token.trim() !== '' && token !== 'YOUR_BLOB_TOKEN_HERE') {
-    try {
-      const { blobs } = await list({ prefix: 'campus_football_db', token });
-      const primary = blobs.find((b) => b.pathname === CAMPUS_DB_FILENAME) || blobs[0];
-      if (primary) {
-        const res = await fetch(primary.url, { cache: 'no-store' });
-        if (res.ok) {
-          const parsed = await res.json();
-          const normalized = { ...emptyCampusDB(), ...parsed };
-          writeCampusDBLocal(normalized);
-          return normalized;
-        }
-      }
-    } catch (err: any) {
-      const msg = err?.message || String(err);
-      if (msg.includes('Access') || msg.includes('denied') || msg.includes('Forbidden') || msg.includes('token')) {
-        campusBlobDisabled = true;
-      }
-      console.warn('[Campus API] Blob read fallback to local:', msg);
+const fetchCloudCampusDB = async (token: string): Promise<CampusDatabase | null> => {
+  const { blobs } = await withTimeout(list({ prefix: 'campus_football_db', token }), 7000, 'Campus blob list');
+  if (!blobs || blobs.length === 0) return null;
+  const sorted = [...blobs].sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime());
+  const primary = sorted.find((b) => b.pathname === CAMPUS_DB_FILENAME) || sorted[0];
+  if (!primary) return null;
+
+  const controller = new AbortController();
+  const tid = setTimeout(() => controller.abort(), 7000);
+  try {
+    const res = await fetch(cacheBustUrl(primary.url), {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} fetching cloud campus DB`);
     }
+    const parsed = await res.json();
+    return { ...emptyCampusDB(), ...parsed };
+  } finally {
+    clearTimeout(tid);
   }
-
-  return emptyCampusDB();
 };
 
 const writeCampusDBLocal = (db: CampusDatabase): boolean => {
   let ok = false;
-  const payload = JSON.stringify({ ...db, updatedAt: new Date().toISOString() }, null, 2);
+  const payload = JSON.stringify(db, null, 2);
   try {
     const tmpRoot = LOCAL_CAMPUS_DB_PATH + '.tmp';
     fs.writeFileSync(tmpRoot, payload, 'utf-8');
@@ -153,28 +253,186 @@ const writeCampusDBLocal = (db: CampusDatabase): boolean => {
   return ok;
 };
 
-const writeCampusDB = async (db: CampusDatabase): Promise<boolean> => {
-  const stamped: CampusDatabase = { ...db, updatedAt: new Date().toISOString() };
-  const ok = writeCampusDBLocal(stamped);
+const uploadCampusDBToCloud = async (stamped: CampusDatabase, token: string): Promise<{ url: string }> => {
+  const result = await withTimeout(
+    put(CAMPUS_DB_FILENAME, JSON.stringify(stamped), {
+      access: 'public',
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: 'application/json',
+      token,
+    }),
+    20000,
+    'Campus blob upload'
+  );
+  return { url: result.url };
+};
 
-  const token = process.env.BLOB_READ_WRITE_TOKEN;
-  if (!campusBlobDisabled && token && token.trim() !== '' && token !== 'YOUR_BLOB_TOKEN_HERE') {
-    try {
-      await put(CAMPUS_DB_FILENAME, JSON.stringify(stamped), {
-        access: 'public',
-        addRandomSuffix: false,
-        allowOverwrite: true,
-        token,
-      });
-    } catch (err: any) {
-      const msg = err?.message || String(err);
-      if (msg.includes('Access') || msg.includes('denied') || msg.includes('Forbidden') || msg.includes('token')) {
-        campusBlobDisabled = true;
-      }
-      console.warn('[Campus API] Cloud blob sync skipped:', msg);
-    }
+const writeCampusDB = async (db: CampusDatabase): Promise<CampusWriteResult> => {
+  const updatedAt = new Date().toISOString();
+  const stamped: CampusDatabase = { ...db, updatedAt };
+  const localOk = writeCampusDBLocal(stamped);
+
+  const token = getBlobToken();
+  if (!token) {
+    const msg = '未配置云端存储 Token (BLOB_READ_WRITE_TOKEN)';
+    lastSyncStatus = {
+      cloudConfigured: false,
+      cloudSynced: false,
+      lastCloudSyncAt: lastSyncStatus.lastCloudSyncAt || null,
+      cloudError: msg,
+      updatedAt,
+    };
+    return { localOk, cloudSynced: false, cloudError: msg, updatedAt };
   }
-  return ok;
+
+  try {
+    const { url } = await uploadCampusDBToCloud(stamped, token);
+    lastSyncStatus = {
+      cloudConfigured: true,
+      cloudSynced: true,
+      lastCloudSyncAt: updatedAt,
+      cloudError: null,
+      updatedAt,
+    };
+    return { localOk, cloudSynced: true, cloudUrl: url, cloudError: null, updatedAt };
+  } catch (err: any) {
+    const msg = err?.message || String(err);
+    console.warn('[Campus API] Cloud blob sync failed:', msg);
+    lastSyncStatus = {
+      cloudConfigured: true,
+      cloudSynced: false,
+      lastCloudSyncAt: lastSyncStatus.lastCloudSyncAt || null,
+      cloudError: msg,
+      updatedAt,
+    };
+    return { localOk, cloudSynced: false, cloudError: msg, updatedAt };
+  }
+};
+
+const readCampusDB = async (): Promise<CampusDatabase> => {
+  const localData = readLocalCampusDB();
+  const token = getBlobToken();
+
+  if (!token) {
+    lastSyncStatus = {
+      cloudConfigured: false,
+      cloudSynced: false,
+      lastCloudSyncAt: null,
+      cloudError: '未配置云端存储 Token (BLOB_READ_WRITE_TOKEN)',
+      updatedAt: localData?.updatedAt,
+    };
+    return localData || emptyCampusDB();
+  }
+
+  try {
+    const cloudData = await fetchCloudCampusDB(token);
+    if (!cloudData) {
+      if (localData && countCampusRecords(localData) > 0) {
+        // Cloud has no campus DB yet; push local data up immediately
+        await writeCampusDB(localData);
+        return localData;
+      }
+      lastSyncStatus = {
+        cloudConfigured: true,
+        cloudSynced: true,
+        lastCloudSyncAt: new Date().toISOString(),
+        cloudError: null,
+        updatedAt: localData?.updatedAt,
+      };
+      return localData || emptyCampusDB();
+    }
+
+    if (!localData) {
+      writeCampusDBLocal(cloudData);
+      lastSyncStatus = {
+        cloudConfigured: true,
+        cloudSynced: true,
+        lastCloudSyncAt: new Date().toISOString(),
+        cloudError: null,
+        updatedAt: cloudData.updatedAt,
+      };
+      return cloudData;
+    }
+
+    const cloudTs = Date.parse(cloudData.updatedAt || '') || 0;
+    const localTs = Date.parse(localData.updatedAt || '') || 0;
+    const cloudCount = countCampusRecords(cloudData);
+    const localCount = countCampusRecords(localData);
+
+    // Cloud wins when cloud is newer, OR when local is an empty seed while cloud holds real records
+    if ((localCount === 0 && cloudCount > 0) || cloudTs > localTs) {
+      writeCampusDBLocal(cloudData);
+      lastSyncStatus = {
+        cloudConfigured: true,
+        cloudSynced: true,
+        lastCloudSyncAt: new Date().toISOString(),
+        cloudError: null,
+        updatedAt: cloudData.updatedAt,
+      };
+      return cloudData;
+    }
+
+    // Local has newer edits than cloud -> self-heal cloud immediately
+    if (localTs > cloudTs && localCount >= cloudCount) {
+      await writeCampusDB(localData);
+      return localData;
+    }
+
+    if (cloudCount > localCount) {
+      writeCampusDBLocal(cloudData);
+      lastSyncStatus = {
+        cloudConfigured: true,
+        cloudSynced: true,
+        lastCloudSyncAt: new Date().toISOString(),
+        cloudError: null,
+        updatedAt: cloudData.updatedAt,
+      };
+      return cloudData;
+    }
+
+    lastSyncStatus = {
+      cloudConfigured: true,
+      cloudSynced: true,
+      lastCloudSyncAt: lastSyncStatus.lastCloudSyncAt || new Date().toISOString(),
+      cloudError: null,
+      updatedAt: localData.updatedAt,
+    };
+    return localData;
+  } catch (err: any) {
+    const msg = err?.message || String(err);
+    console.warn('[Campus API] Cloud read fallback to local:', msg);
+    lastSyncStatus = {
+      cloudConfigured: true,
+      cloudSynced: false,
+      lastCloudSyncAt: lastSyncStatus.lastCloudSyncAt || null,
+      cloudError: msg,
+      updatedAt: localData?.updatedAt,
+    };
+    return localData || emptyCampusDB();
+  }
+};
+
+const applySyncHeaders = (res: any, syncResult: CampusWriteResult | CampusSyncStatus) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  res.setHeader('X-Campus-Cloud-Synced', syncResult.cloudSynced ? 'true' : 'false');
+  if (syncResult.updatedAt) {
+    res.setHeader('X-Campus-Updated-At', syncResult.updatedAt);
+  }
+  if (syncResult.cloudError) {
+    res.setHeader('X-Campus-Cloud-Error', encodeURIComponent(syncResult.cloudError));
+  }
+};
+
+const commitAndRespond = async (res: any, db: CampusDatabase, statusCode: number, body: any) => {
+  const writeRes = await writeCampusDB(db);
+  applySyncHeaders(res, writeRes);
+  if (!writeRes.localOk) {
+    return res.status(500).json({
+      error: writeRes.cloudError || '校园足球数据写入失败，请稍后重试',
+    });
+  }
+  return res.status(statusCode).json(body);
 };
 
 // Signed Bearer Token Helpers
@@ -537,6 +795,10 @@ const buildBootstrapPayload = (db: CampusDatabase, scope: AuthScope): CampusBoot
     canEditCampus: scope.canEditCampus,
     canManageAllSchools: scope.canManageAllSchools,
     canExportPlayers: scope.canExportPlayers,
+    syncStatus: {
+      ...lastSyncStatus,
+      updatedAt: db.updatedAt,
+    },
   };
 };
 
@@ -558,6 +820,7 @@ export default async function campusHandler(req: any, res: any) {
       if (!username || !password) {
         return res.status(400).json({ error: '请输入用户名和密码' });
       }
+      await ensureClubDBFresh();
       const clubDb = readClubDB();
       const users: User[] = Array.isArray(clubDb?.users) ? clubDb.users : [];
       const found = users.find((u) => u.username === username && u.password === password);
@@ -570,6 +833,7 @@ export default async function campusHandler(req: any, res: any) {
       return res.status(200).json({ user: safeUser, token });
     }
 
+    await ensureClubDBFresh();
     const db = await readCampusDB();
     const { error, scope } = authenticateAndScope(req, db);
     if (error || !scope) {
@@ -578,8 +842,138 @@ export default async function campusHandler(req: any, res: any) {
 
     // 2. Bootstrap endpoint (returns strictly RBAC-scoped payload)
     if ((actionQuery === '' || actionQuery === 'bootstrap') && req.method === 'GET') {
-      res.setHeader('Cache-Control', 'no-store, max-age=0');
+      applySyncHeaders(res, { ...lastSyncStatus, updatedAt: db.updatedAt });
       return res.status(200).json(buildBootstrapPayload(db, scope));
+    }
+
+    // 2b. Cloud sync / backup / restore endpoints for Campus Football
+    if (actionQuery === 'sync-cloud' && req.method === 'POST') {
+      const direction = req.body?.direction === 'pull' ? 'pull' : 'push';
+      const token = getBlobToken();
+      if (!token) {
+        const msg = '未配置云端存储 Token (BLOB_READ_WRITE_TOKEN)，当前仅本地保存';
+        lastSyncStatus = {
+          cloudConfigured: false,
+          cloudSynced: false,
+          lastCloudSyncAt: null,
+          cloudError: msg,
+          updatedAt: db.updatedAt,
+        };
+        applySyncHeaders(res, lastSyncStatus);
+        return res.status(200).json({
+          success: false,
+          cloudSynced: false,
+          cloudError: msg,
+          syncStatus: lastSyncStatus,
+        });
+      }
+
+      if (direction === 'pull') {
+        const cloudDb = await fetchCloudCampusDB(token);
+        if (!cloudDb) {
+          return res.status(404).json({ error: '云端暂未发现校园足球数据库文件' });
+        }
+        writeCampusDBLocal(cloudDb);
+        lastSyncStatus = {
+          cloudConfigured: true,
+          cloudSynced: true,
+          lastCloudSyncAt: new Date().toISOString(),
+          cloudError: null,
+          updatedAt: cloudDb.updatedAt,
+        };
+        applySyncHeaders(res, lastSyncStatus);
+        return res.status(200).json({
+          success: true,
+          cloudSynced: true,
+          updatedAt: cloudDb.updatedAt,
+          syncStatus: lastSyncStatus,
+          recordCount: countCampusRecords(cloudDb),
+        });
+      }
+
+      if (!scope.canEditCampus) {
+        return res.status(403).json({ error: '当前账号仅有只读权限，无法执行上传云端保存操作' });
+      }
+      const localDb = readLocalCampusDB() || db;
+      const writeRes = await writeCampusDB(localDb);
+      applySyncHeaders(res, writeRes);
+      return res.status(200).json({
+        success: writeRes.cloudSynced,
+        cloudSynced: writeRes.cloudSynced,
+        cloudError: writeRes.cloudError,
+        updatedAt: writeRes.updatedAt,
+        syncStatus: lastSyncStatus,
+        recordCount: countCampusRecords(localDb),
+      });
+    }
+
+    if (actionQuery === 'cloud-backups' && req.method === 'GET') {
+      const token = getBlobToken();
+      if (!token) {
+        return res.status(200).json({ success: false, blobs: [], message: '未配置云端存储 Token' });
+      }
+      const { blobs } = await withTimeout(list({ prefix: 'campus_football_db', token }), 7000, 'Campus backups list');
+      const sorted = [...blobs].sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime());
+      return res.status(200).json({ success: true, blobs: sorted });
+    }
+
+    if (actionQuery === 'cloud-backup' && req.method === 'POST') {
+      if (!scope.canEditCampus) {
+        return res.status(403).json({ error: '无权创建云端备份快照' });
+      }
+      const token = getBlobToken();
+      if (!token) {
+        return res.status(400).json({ error: '未配置云端存储 Token，无法创建云端快照' });
+      }
+      const sourceDb = readLocalCampusDB() || db;
+      const suffix = new Date().toISOString().replace(/[:.]/g, '-');
+      const backupPathname = `campus_football_db-backup-${suffix}.json`;
+      const result = await withTimeout(
+        put(backupPathname, JSON.stringify({ ...sourceDb, updatedAt: new Date().toISOString() }), {
+          access: 'public',
+          addRandomSuffix: false,
+          allowOverwrite: true,
+          contentType: 'application/json',
+          token,
+        }),
+        20000,
+        'Campus backup snapshot'
+      );
+      return res.status(200).json({
+        success: true,
+        pathname: backupPathname,
+        url: result.url,
+        message: `校园足球云端快照备份成功：${backupPathname}`,
+      });
+    }
+
+    if (actionQuery === 'cloud-restore' && req.method === 'POST') {
+      if (!scope.isDirector) {
+        return res.status(403).json({ error: '仅青训总监/管理员可执行云端快照覆盖恢复' });
+      }
+      const backupUrl = validateString(req.body?.url, 1000);
+      if (!backupUrl) {
+        return res.status(400).json({ error: '缺少快照地址' });
+      }
+      const controller = new AbortController();
+      const tid = setTimeout(() => controller.abort(), 10000);
+      const snapRes = await fetch(cacheBustUrl(backupUrl), { cache: 'no-store', signal: controller.signal });
+      clearTimeout(tid);
+      if (!snapRes.ok) {
+        return res.status(502).json({ error: `下载快照失败 (HTTP ${snapRes.status})` });
+      }
+      const parsed = await snapRes.json();
+      const restored: CampusDatabase = { ...emptyCampusDB(), ...parsed };
+      appendAuditLog(restored, scope, 'UPDATE', 'CampusDatabase', 'restore', '从云端历史快照恢复校园足球数据');
+      const writeRes = await writeCampusDB(restored);
+      applySyncHeaders(res, writeRes);
+      return res.status(200).json({
+        success: writeRes.localOk,
+        cloudSynced: writeRes.cloudSynced,
+        cloudError: writeRes.cloudError,
+        updatedAt: writeRes.updatedAt,
+        syncStatus: lastSyncStatus,
+      });
     }
 
     // 3. Stats snapshot helper for Evaluation Reports (never fabricated)
@@ -620,8 +1014,7 @@ export default async function campusHandler(req: any, res: any) {
         schoolIdFilter || 'scoped',
         `导出校园球员名单共 ${scopedPlayers.length} 人`
       );
-      await writeCampusDB(db);
-      return res.status(200).json({ players: scopedPlayers, count: scopedPlayers.length });
+      return commitAndRespond(res, db, 200, { players: scopedPlayers, count: scopedPlayers.length });
     }
 
     if (!scope.canEditCampus) {
@@ -669,8 +1062,7 @@ export default async function campusHandler(req: any, res: any) {
         };
         db.schools.unshift(newSchool);
         appendAuditLog(db, scope, 'CREATE', 'CampusSchool', newSchool.id, `新增合作学校「${newSchool.name}」`);
-        await writeCampusDB(db);
-        return res.status(201).json(newSchool);
+        return commitAndRespond(res, db, 201, newSchool);
       }
 
       if (req.method === 'PUT' && idParam) {
@@ -706,8 +1098,7 @@ export default async function campusHandler(req: any, res: any) {
             `${b.isArchived && !existing.isArchived ? '归档' : '更新'}合作学校「${db.schools[idx].name}」`
           );
         }
-        await writeCampusDB(db);
-        return res.status(200).json(db.schools[idx]);
+        return commitAndRespond(res, db, 200, db.schools[idx]);
       }
 
       if (req.method === 'DELETE' && idParam) {
@@ -718,8 +1109,7 @@ export default async function campusHandler(req: any, res: any) {
         if (!existing) return res.status(404).json({ error: '学校不存在' });
         db.schools = db.schools.filter((s) => s.id !== idParam);
         appendAuditLog(db, scope, 'DELETE', 'CampusSchool', idParam, `删除合作学校「${existing.name}」`);
-        await writeCampusDB(db);
-        return res.status(200).json({ success: true });
+        return commitAndRespond(res, db, 200, { success: true });
       }
     }
 
@@ -757,8 +1147,7 @@ export default async function campusHandler(req: any, res: any) {
         };
         db.teams.unshift(newTeam);
         appendAuditLog(db, scope, 'CREATE', 'CampusTeam', newTeam.id, `创建校队「${newTeam.name}」`);
-        await writeCampusDB(db);
-        return res.status(201).json(newTeam);
+        return commitAndRespond(res, db, 201, newTeam);
       }
 
       if (req.method === 'PUT' && idParam) {
@@ -777,8 +1166,7 @@ export default async function campusHandler(req: any, res: any) {
           updatedAt: nowIso,
         };
         appendAuditLog(db, scope, 'UPDATE', 'CampusTeam', idParam, `更新校队「${db.teams[idx].name}」`);
-        await writeCampusDB(db);
-        return res.status(200).json(db.teams[idx]);
+        return commitAndRespond(res, db, 200, db.teams[idx]);
       }
 
       if (req.method === 'DELETE' && idParam) {
@@ -790,8 +1178,7 @@ export default async function campusHandler(req: any, res: any) {
         db.teams = db.teams.filter((t) => t.id !== idParam);
         db.players = db.players.map((p) => (p.teamId === idParam ? { ...p, teamId: undefined, updatedAt: nowIso } : p));
         appendAuditLog(db, scope, 'DELETE', 'CampusTeam', idParam, `删除校队「${existing.name}」`);
-        await writeCampusDB(db);
-        return res.status(200).json({ success: true });
+        return commitAndRespond(res, db, 200, { success: true });
       }
     }
 
@@ -910,8 +1297,7 @@ export default async function campusHandler(req: any, res: any) {
         schoolId,
         `批量导入校园球员：新增 ${createdCount}，更新 ${updatedCount}，跳过重复 ${skippedCount}`
       );
-      await writeCampusDB(db);
-      return res.status(200).json({ createdCount, updatedCount, skippedCount });
+      return commitAndRespond(res, db, 200, { createdCount, updatedCount, skippedCount });
     }
 
     if (actionQuery === 'players/batch-transfer' && req.method === 'POST') {
@@ -975,8 +1361,7 @@ export default async function campusHandler(req: any, res: any) {
         targetTeamId || 'unassigned',
         `批量调配 ${movedCount} 名校园球员至 ${targetTeam?.name || '未分队待选池'}`
       );
-      await writeCampusDB(db);
-      return res.status(200).json({ movedCount });
+      return commitAndRespond(res, db, 200, { movedCount });
     }
 
     if (actionQuery === 'players' || actionQuery.startsWith('players/')) {
@@ -1049,8 +1434,7 @@ export default async function campusHandler(req: any, res: any) {
           }
         }
         appendAuditLog(db, scope, 'CREATE', 'CampusPlayer', newPlayer.id, `新增校园球员「${newPlayer.name}」`);
-        await writeCampusDB(db);
-        return res.status(201).json(newPlayer);
+        return commitAndRespond(res, db, 201, newPlayer);
       }
 
       if (req.method === 'PUT' && idParam) {
@@ -1085,8 +1469,7 @@ export default async function campusHandler(req: any, res: any) {
         } else {
           appendAuditLog(db, scope, 'UPDATE', 'CampusPlayer', idParam, `更新校园球员「${db.players[idx].name}」档案`);
         }
-        await writeCampusDB(db);
-        return res.status(200).json(db.players[idx]);
+        return commitAndRespond(res, db, 200, db.players[idx]);
       }
 
       if (req.method === 'DELETE' && idParam) {
@@ -1097,8 +1480,7 @@ export default async function campusHandler(req: any, res: any) {
         }
         db.players = db.players.filter((p) => p.id !== idParam);
         appendAuditLog(db, scope, 'DELETE', 'CampusPlayer', idParam, `删除校园球员「${existing.name}」`);
-        await writeCampusDB(db);
-        return res.status(200).json({ success: true });
+        return commitAndRespond(res, db, 200, { success: true });
       }
     }
 
@@ -1140,8 +1522,7 @@ export default async function campusHandler(req: any, res: any) {
         };
         db.trainings.unshift(session);
         appendAuditLog(db, scope, 'CREATE', 'CampusTraining', session.id, `新增校园训练「${session.title}」`);
-        await writeCampusDB(db);
-        return res.status(201).json(session);
+        return commitAndRespond(res, db, 201, session);
       }
 
       if (req.method === 'PUT' && idParam) {
@@ -1153,8 +1534,7 @@ export default async function campusHandler(req: any, res: any) {
         }
         db.trainings[idx] = { ...existing, ...(req.body || {}), id: existing.id, schoolId: existing.schoolId, updatedAt: nowIso };
         appendAuditLog(db, scope, 'UPDATE', 'CampusTraining', idParam, `更新校园训练「${db.trainings[idx].title}」`);
-        await writeCampusDB(db);
-        return res.status(200).json(db.trainings[idx]);
+        return commitAndRespond(res, db, 200, db.trainings[idx]);
       }
 
       if (req.method === 'DELETE' && idParam) {
@@ -1165,8 +1545,7 @@ export default async function campusHandler(req: any, res: any) {
         }
         db.trainings = db.trainings.filter((t) => t.id !== idParam);
         appendAuditLog(db, scope, 'DELETE', 'CampusTraining', idParam, `删除校园训练「${existing.title}」`);
-        await writeCampusDB(db);
-        return res.status(200).json({ success: true });
+        return commitAndRespond(res, db, 200, { success: true });
       }
     }
 
@@ -1210,8 +1589,7 @@ export default async function campusHandler(req: any, res: any) {
         };
         db.matches.unshift(match);
         appendAuditLog(db, scope, 'CREATE', 'CampusMatch', match.id, `新增校园比赛「${match.title}」`);
-        await writeCampusDB(db);
-        return res.status(201).json(match);
+        return commitAndRespond(res, db, 201, match);
       }
 
       if (req.method === 'PUT' && idParam) {
@@ -1223,8 +1601,7 @@ export default async function campusHandler(req: any, res: any) {
         }
         db.matches[idx] = { ...existing, ...(req.body || {}), id: existing.id, schoolId: existing.schoolId, updatedAt: nowIso };
         appendAuditLog(db, scope, 'UPDATE', 'CampusMatch', idParam, `更新校园比赛「${db.matches[idx].title}」`);
-        await writeCampusDB(db);
-        return res.status(200).json(db.matches[idx]);
+        return commitAndRespond(res, db, 200, db.matches[idx]);
       }
 
       if (req.method === 'DELETE' && idParam) {
@@ -1235,8 +1612,7 @@ export default async function campusHandler(req: any, res: any) {
         }
         db.matches = db.matches.filter((m) => m.id !== idParam);
         appendAuditLog(db, scope, 'DELETE', 'CampusMatch', idParam, `删除校园比赛「${existing.title}」`);
-        await writeCampusDB(db);
-        return res.status(200).json({ success: true });
+        return commitAndRespond(res, db, 200, { success: true });
       }
     }
 
@@ -1287,8 +1663,7 @@ export default async function campusHandler(req: any, res: any) {
         };
         db.resources.unshift(resource);
         appendAuditLog(db, scope, 'CREATE', 'CampusResource', resource.id, `记录校园服务课时 ${resource.serviceHours}h (${resource.coachName})`);
-        await writeCampusDB(db);
-        return res.status(201).json(sanitizeResourceForScope(resource, scope.canViewCosts));
+        return commitAndRespond(res, db, 201, sanitizeResourceForScope(resource, scope.canViewCosts));
       }
 
       if (req.method === 'PUT' && idParam) {
@@ -1316,8 +1691,7 @@ export default async function campusHandler(req: any, res: any) {
           updatedAt: nowIso,
         };
         appendAuditLog(db, scope, 'UPDATE', 'CampusResource', idParam, `更新校园服务投入记录`);
-        await writeCampusDB(db);
-        return res.status(200).json(sanitizeResourceForScope(db.resources[idx], scope.canViewCosts));
+        return commitAndRespond(res, db, 200, sanitizeResourceForScope(db.resources[idx], scope.canViewCosts));
       }
 
       if (req.method === 'DELETE' && idParam) {
@@ -1328,8 +1702,7 @@ export default async function campusHandler(req: any, res: any) {
         }
         db.resources = db.resources.filter((r) => r.id !== idParam);
         appendAuditLog(db, scope, 'DELETE', 'CampusResource', idParam, `删除校园服务投入记录`);
-        await writeCampusDB(db);
-        return res.status(200).json({ success: true });
+        return commitAndRespond(res, db, 200, { success: true });
       }
     }
 
@@ -1372,8 +1745,7 @@ export default async function campusHandler(req: any, res: any) {
         };
         db.evaluations.unshift(report);
         appendAuditLog(db, scope, 'CREATE', 'CampusEvaluation', report.id, `生成阶段工作汇报「${report.title}」`);
-        await writeCampusDB(db);
-        return res.status(201).json(report);
+        return commitAndRespond(res, db, 201, report);
       }
 
       if (req.method === 'PUT' && idParam) {
@@ -1396,8 +1768,7 @@ export default async function campusHandler(req: any, res: any) {
           updatedAt: nowIso,
         };
         appendAuditLog(db, scope, 'UPDATE', 'CampusEvaluation', idParam, `更新阶段工作汇报「${db.evaluations[idx].title}」`);
-        await writeCampusDB(db);
-        return res.status(200).json(db.evaluations[idx]);
+        return commitAndRespond(res, db, 200, db.evaluations[idx]);
       }
 
       if (req.method === 'DELETE' && idParam) {
@@ -1408,8 +1779,7 @@ export default async function campusHandler(req: any, res: any) {
         }
         db.evaluations = db.evaluations.filter((e) => e.id !== idParam);
         appendAuditLog(db, scope, 'DELETE', 'CampusEvaluation', idParam, `删除阶段工作汇报「${existing.title}」`);
-        await writeCampusDB(db);
-        return res.status(200).json({ success: true });
+        return commitAndRespond(res, db, 200, { success: true });
       }
     }
 
@@ -1447,8 +1817,7 @@ export default async function campusHandler(req: any, res: any) {
         };
         db.charityActivities.unshift(act);
         appendAuditLog(db, scope, 'CREATE', 'CampusCharity', act.id, `新增公益足球活动「${act.title}」（受益 ${act.beneficiaryCount} 人）`);
-        await writeCampusDB(db);
-        return res.status(201).json(sanitizeCharityForScope(act, scope.canViewCosts));
+        return commitAndRespond(res, db, 201, sanitizeCharityForScope(act, scope.canViewCosts));
       }
 
       if (req.method === 'PUT' && idParam) {
@@ -1474,8 +1843,7 @@ export default async function campusHandler(req: any, res: any) {
           updatedAt: nowIso,
         };
         appendAuditLog(db, scope, 'UPDATE', 'CampusCharity', idParam, `更新公益足球活动「${db.charityActivities[idx].title}」`);
-        await writeCampusDB(db);
-        return res.status(200).json(sanitizeCharityForScope(db.charityActivities[idx], scope.canViewCosts));
+        return commitAndRespond(res, db, 200, sanitizeCharityForScope(db.charityActivities[idx], scope.canViewCosts));
       }
 
       if (req.method === 'DELETE' && idParam) {
@@ -1486,8 +1854,7 @@ export default async function campusHandler(req: any, res: any) {
         }
         db.charityActivities = db.charityActivities.filter((c) => c.id !== idParam);
         appendAuditLog(db, scope, 'DELETE', 'CampusCharity', idParam, `删除公益活动「${existing.title}」`);
-        await writeCampusDB(db);
-        return res.status(200).json({ success: true });
+        return commitAndRespond(res, db, 200, { success: true });
       }
     }
 

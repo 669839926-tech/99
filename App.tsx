@@ -24,6 +24,7 @@ import {
   TeamLog 
 } from './types';
 import { loadDataFromCloud, saveDataToCloud } from './services/storageService';
+import { syncCampusToCloud } from './services/campusService';
 import { recordPlayerTeamTransfer } from './utils/playerAttendanceUtils';
 import { Loader2 } from 'lucide-react';
 
@@ -504,6 +505,11 @@ function App() {
 
     try {
         const res = await saveDataToCloud(dataPayload);
+        if (campusToken) {
+            syncCampusToCloud(campusToken, 'push').catch((campusErr) => {
+                console.warn('Campus cloud sync alongside manual save failed:', campusErr);
+            });
+        }
         if (res && res.cloudSynced === false) {
             setCloudError(`数据已本地保存。但未能上传备份至云端备份（Vercel Blob 暂时未就绪）。`);
         } else {

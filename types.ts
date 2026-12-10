@@ -1242,6 +1242,14 @@ export interface CampusClubConflict {
   severity: 'same_day' | 'time_overlap';
 }
 
+export interface CampusSyncStatus {
+  cloudConfigured: boolean;
+  cloudSynced: boolean;
+  lastCloudSyncAt?: string | null;
+  cloudError?: string | null;
+  updatedAt?: string;
+}
+
 export interface CampusBootstrapResponse {
   schools: CampusSchool[];
   teams: CampusTeam[];
@@ -1259,4 +1267,5 @@ export interface CampusBootstrapResponse {
   canEditCampus: boolean;
   canManageAllSchools: boolean;
   canExportPlayers: boolean;
+  syncStatus?: CampusSyncStatus;
 }
