@@ -1,0 +1,101 @@
+{
+  "schools": [],
+  "teams": [],
+  "players": [],
+  "trainings": [],
+  "matches": [],
+  "resources": [],
+  "evaluations": [],
+  "charityActivities": [],
+  "auditLogs": [
+    {
+      "id": "audit-1796882620566-zo07q",
+      "timestamp": "2026-12-10T06:03:40.567Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusSchool",
+      "targetId": "cs-1796882617696-x2ax",
+      "summary": "删除合作学校「测试实验小学」"
+    },
+    {
+      "id": "audit-1796882620272-0s57s",
+      "timestamp": "2026-12-10T06:03:40.272Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusTeam",
+      "targetId": "ct-1796882618102-y5vw",
+      "summary": "删除校队「男校队U10」"
+    },
+    {
+      "id": "audit-1796882619959-7z64z",
+      "timestamp": "2026-12-10T06:03:39.959Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796882618419-cs4lg",
+      "summary": "删除校园球员「张小远」"
+    },
+    {
+      "id": "audit-1796882619633-s6u3v",
+      "timestamp": "2026-12-10T06:03:39.633Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusResource",
+      "targetId": "cres-1796882618723-iqpd",
+      "summary": "删除校园服务投入记录"
+    },
+    {
+      "id": "audit-1796882618723-tzwqi",
+      "timestamp": "2026-12-10T06:03:38.723Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusResource",
+      "targetId": "cres-1796882618723-iqpd",
+      "summary": "记录校园服务课时 2h (唐杰)"
+    },
+    {
+      "id": "audit-1796882618419-79kyk",
+      "timestamp": "2026-12-10T06:03:38.419Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796882618419-cs4lg",
+      "summary": "新增校园球员「张小远」"
+    },
+    {
+      "id": "audit-1796882618102-zanza",
+      "timestamp": "2026-12-10T06:03:38.102Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusTeam",
+      "targetId": "ct-1796882618102-y5vw",
+      "summary": "创建校队「男校队U10」"
+    },
+    {
+      "id": "audit-1796882617696-x2ea7",
+      "timestamp": "2026-12-10T06:03:37.696Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusSchool",
+      "targetId": "cs-1796882617696-x2ax",
+      "summary": "新增合作学校「测试实验小学」"
+    }
+  ],
+  "updatedAt": "2026-12-10T11:16:11.049Z"
+}

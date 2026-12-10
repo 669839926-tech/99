@@ -12,6 +12,7 @@ import SessionDesigner from './components/SessionDesigner';
 import FinanceManager from './components/FinanceManager';
 import TechnicalGrowth from './components/TechnicalGrowth';
 import PhilosophyLibrary from './components/PhilosophyLibrary';
+import { CampusFootballModule } from './components/CampusFootball/CampusFootballModule';
 import { MATCH_PRINCIPLES, PHILOSOPHY_OVERVIEW, BASIC_TECH_THEMES, SCENARIO_THEMES, MatchPrinciple, BasicTechItem, ScenarioTheme } from './src/philosophyData';
 import { MOCK_PLAYERS, MOCK_MATCHES, MOCK_TRAINING, MOCK_TEAMS, DEFAULT_ATTRIBUTE_CONFIG, MOCK_USERS, MOCK_ANNOUNCEMENTS, APP_LOGO, DEFAULT_PERMISSIONS, DEFAULT_FINANCE_CATEGORIES, DEFAULT_SALARY_SETTINGS, MOCK_TOURNAMENTS } from './constants';
 import { 
@@ -28,6 +29,7 @@ import { Loader2 } from 'lucide-react';
 
 function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [campusToken, setCampusToken] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState('dashboard');
   const [openedTabs, setOpenedTabs] = useState<string[]>(['dashboard']);
   const [navigationParams, setNavigationParams] = useState<{ filter?: string }>({});
@@ -399,7 +401,17 @@ function App() {
     if (Array.isArray(data.users)) setUsers(data.users);
     if (Array.isArray(data.designs)) setDesigns(data.designs);
     if (Array.isArray(data.transactions)) setTransactions(data.transactions);
-    if (data.permissions) setPermissions(data.permissions);
+    if (data.permissions) {
+        const merged = { ...DEFAULT_PERMISSIONS };
+        Object.keys(data.permissions).forEach((role) => {
+            const r = role as keyof RolePermissions;
+            merged[r] = {
+                ...DEFAULT_PERMISSIONS[r],
+                ...data.permissions[r]
+            };
+        });
+        setPermissions(merged);
+    }
     if (Array.isArray(data.financeCategories)) setFinanceCategories(data.financeCategories);
     if (Array.isArray(data.techTests)) setTechTests(data.techTests);
     if (data.salarySettings) {
@@ -509,8 +521,9 @@ function App() {
   };
 
 
-  const handleLogin = (user: User) => {
+  const handleLogin = (user: User, token?: string) => {
     setCurrentUser(user);
+    setCampusToken(token || null);
     setActiveTab('dashboard');
     setOpenedTabs(['dashboard']);
     setNavigationParams({});
@@ -518,6 +531,7 @@ function App() {
 
   const handleLogout = () => {
     setCurrentUser(null);
+    setCampusToken(null);
     setOpenedTabs(['dashboard']);
     setNavigationParams({});
   };
@@ -726,6 +740,14 @@ function App() {
             onUpdateScenarioThemes={setScenarioThemes}
             philosophyOverview={philosophyOverview}
             onUpdatePhilosophyOverview={setPhilosophyOverview}
+          />
+        );
+      case 'campus':
+        return (
+          <CampusFootballModule
+            currentUser={currentUser}
+            campusToken={campusToken}
+            onTokenAcquired={setCampusToken}
           />
         );
       case 'settings':

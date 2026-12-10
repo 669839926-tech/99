@@ -61,7 +61,8 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
         growth: 'edit',
         settings: 'edit',
         tactics: 'edit',
-        philosophy: 'edit'
+        philosophy: 'edit',
+        campus: 'edit'
     },
     coach: {
         dashboard: 'view',
@@ -73,7 +74,8 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
         growth: 'edit',
         settings: 'view',
         tactics: 'edit',
-        philosophy: 'view'
+        philosophy: 'view',
+        campus: 'edit'
     },
     assistant_coach: {
         dashboard: 'view',
@@ -85,7 +87,8 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
         growth: 'view',
         settings: 'view',
         tactics: 'view',
-        philosophy: 'view'
+        philosophy: 'view',
+        campus: 'view'
     },
     parent: {
         dashboard: 'view',
@@ -97,7 +100,8 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
         growth: 'view',
         settings: 'view',
         tactics: 'view',
-        philosophy: 'view'
+        philosophy: 'view',
+        campus: 'none'
     }
 };
 

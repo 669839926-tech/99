@@ -2,12 +2,13 @@
 import React, { useState } from 'react';
 import { User, Player } from '../types';
 import { Shield, User as UserIcon, Lock, ChevronRight, LogIn } from 'lucide-react';
+import { authenticateCampusUser } from '../services/campusService';
 
 interface LoginProps {
   users: User[];
   players: Player[];
-  onLogin: (user: User) => void;
-  onGoogleLogin: () => void;
+  onLogin: (user: User, campusToken?: string) => void;
+  onGoogleLogin?: () => void;
   appLogo?: string;
 }
 
@@ -24,19 +25,22 @@ const Login: React.FC<LoginProps> = ({ users, players, onLogin, onGoogleLogin, a
   const [idCardLast6, setIdCardLast6] = useState('');
   const [parentError, setParentError] = useState('');
 
-  const handleStaffLogin = (e: React.FormEvent) => {
+  const handleStaffLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setStaffError('');
-    
-    // Simulate API call delay
-    setTimeout(() => {
-        const user = users.find(u => u.username === username && u.password === password);
-        if (user) {
-            onLogin(user);
-        } else {
-            setStaffError('用户名或密码错误');
-        }
-    }, 300);
+    try {
+      const authRes = await authenticateCampusUser(username, password);
+      const clientUser = users.find(u => u.id === authRes.user.id) || authRes.user;
+      onLogin(clientUser, authRes.token);
+      return;
+    } catch {
+      const fallbackUser = users.find(u => u.username === username && u.password === password);
+      if (fallbackUser) {
+        onLogin(fallbackUser);
+      } else {
+        setStaffError('用户名或密码错误');
+      }
+    }
   };
 
   const handleParentLogin = (e: React.FormEvent) => {

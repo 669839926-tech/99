@@ -729,7 +729,7 @@ export interface AccountingRecord {
 }
 
 // --- RBAC Types ---
-export type ModuleId = 'dashboard' | 'players' | 'finance' | 'design' | 'training' | 'matches' | 'growth' | 'settings' | 'tactics' | 'philosophy';
+export type ModuleId = 'dashboard' | 'players' | 'finance' | 'design' | 'training' | 'matches' | 'growth' | 'settings' | 'tactics' | 'philosophy' | 'campus';
 export type PermissionLevel = 'none' | 'view' | 'edit';
 
 export interface PhilosophyDocument {
@@ -896,4 +896,366 @@ export interface TeamLog {
   updatedAt: string;
 }
 
+// ==========================================
+// 校园足球共建 (Campus Football Co-Build Module)
+// 完全独立于俱乐部学员/梯队/财务数据模型
+// ==========================================
 
+export type CampusSchoolType = '幼儿园' | '小学' | '初中' | '九年一贯制' | '其他';
+export type CampusCooperationType = '基础技术合作' | '深度共建合作' | '战略合作' | '公益帮扶' | '足球启蒙';
+export type CampusProjectStatus = '意向沟通' | '筹备中' | '正常开展' | '暂停' | '已结束';
+
+export interface CampusSchoolAgreement {
+  id: string;
+  name: string;
+  fileType: string;
+  uploadedAt: string;
+  summary?: string;
+  url?: string;
+}
+
+export interface CampusCommunicationLog {
+  id: string;
+  date: string;
+  participants: string;
+  summary: string;
+  nextAction?: string;
+  authorName: string;
+}
+
+export interface CampusSchool {
+  id: string;
+  name: string;
+  schoolType: CampusSchoolType;
+  address: string;
+  schoolPrincipal: string; // 校方负责人
+  contactName: string; // 项目联系人
+  contactPhone: string;
+  cooperationStartDate: string; // YYYY-MM-DD
+  cooperationCycle: string; // e.g. '1学年' | '2年' | '3年'
+  clubLeadId: string; // 俱乐部项目负责人 User.id
+  clubLeadName: string;
+  coachIds: string[]; // 负责教练 User.id[]
+  cooperationType: CampusCooperationType;
+  cooperationContent: string;
+  stageGoals: string;
+  responsibilitiesAndScope: string;
+  agreements: CampusSchoolAgreement[];
+  communicationLogs: CampusCommunicationLog[];
+  status: CampusProjectStatus;
+  isArchived?: boolean;
+  archivedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CampusTeamCategory = '男校队' | '女校队' | '混合校队' | '预备队' | '年级梯队' | '社团兴趣队';
+export type CampusTrainingType = '社团课' | '校队集训' | '赛前集训' | '教师培训' | '公益体验课';
+export type CampusPlanScope = 'annual' | 'stage' | 'weekly' | 'session';
+
+export interface CampusTeamWeeklySlot {
+  id: string;
+  dayOfWeek: string; // 周一..周日
+  startTime: string; // HH:mm
+  endTime: string;   // HH:mm
+  location: string;
+  type: CampusTrainingType;
+}
+
+export interface CampusRosterHistoryRecord {
+  id: string;
+  date: string;
+  playerId: string;
+  playerName: string;
+  action: 'selected' | 'transferred_in' | 'transferred_out' | 'removed' | 'graduated';
+  fromTeamId?: string;
+  fromTeamName?: string;
+  toTeamId?: string;
+  toTeamName?: string;
+  reason?: string;
+  operator: string;
+}
+
+export interface CampusTeam {
+  id: string;
+  schoolId: string;
+  name: string;
+  category: CampusTeamCategory;
+  ageGroup: string;
+  gender: '男' | '女' | '混合';
+  coachId: string;
+  coachName: string;
+  assistantCoachIds?: string[];
+  teamGoals: string;
+  tacticalModel: string;
+  weeklySchedule: CampusTeamWeeklySlot[];
+  stageTrainingFocus: string;
+  rosterHistory: CampusRosterHistoryRecord[];
+  status: 'active' | 'archived';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CampusPlayerStatus = '在训' | '伤停' | '休学/请假' | '离队' | '毕业';
+
+export interface CampusPlayerEvaluationEntry {
+  id: string;
+  date: string;
+  stage: string;
+  evaluation: string;
+  coachId: string;
+  coachName: string;
+}
+
+export interface CampusPlayer {
+  id: string;
+  schoolId: string;
+  teamId?: string;
+  name: string;
+  gender: '男' | '女';
+  birthDate: string; // YYYY-MM-DD
+  grade: string; // 年级
+  className: string; // 班级
+  position: string; // 场上位置
+  preferredFoot: '左脚' | '右脚' | '双脚';
+  jerseyNumber?: number | string;
+  joinDate: string; // 入队时间
+  status: CampusPlayerStatus;
+  // 人工确认关联俱乐部学员（双方记录完全独立，不自动合并/同步）
+  isClubMember: boolean;
+  linkedClubPlayerId?: string;
+  linkedClubPlayerName?: string;
+  linkConfirmedBy?: string;
+  linkConfirmedAt?: string;
+  // 专业档案
+  physicalAbility: string;
+  physicalScore?: number;
+  technicalAbility: string;
+  technicalScore?: number;
+  tacticalUnderstanding: string;
+  tacticalScore?: number;
+  matchAbility: string;
+  matchScore?: number;
+  mentalAttitude: string;
+  mentalScore?: number;
+  characteristics: string;
+  stageGoal: string;
+  coachEvaluations: CampusPlayerEvaluationEntry[];
+  isArchived?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CampusAttendanceRecord {
+  playerId: string;
+  status: 'Present' | 'Leave' | 'Injury' | 'Absent';
+  note?: string;
+}
+
+export interface CampusTrainingSession {
+  id: string;
+  schoolId: string;
+  teamId?: string;
+  title: string;
+  trainingType: CampusTrainingType;
+  planScope: CampusPlanScope;
+  date: string; // YYYY-MM-DD
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  duration: number; // minutes
+  theme: string;
+  venue: string;
+  coachId: string;
+  coachName: string;
+  assistantCoachIds?: string[];
+  lessonPlan: string;
+  attendance: CampusAttendanceRecord[];
+  trainingLog: string;
+  coachSummary: string;
+  nextAdjustment: string;
+  status: 'Planned' | 'Completed' | 'Cancelled';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CampusMatchPlayerPerf {
+  playerId: string;
+  minutesPlayed: number;
+  goals: number;
+  assists: number;
+  rating: number;
+  comment: string;
+}
+
+export interface CampusMatchAdjustment {
+  id: string;
+  minute: string;
+  note: string;
+}
+
+export interface CampusMatch {
+  id: string;
+  schoolId: string;
+  teamId: string;
+  competitionName: string;
+  competitionType: string;
+  title: string;
+  date: string;
+  time: string;
+  venue: string;
+  opponent: string;
+  rosterPlayerIds: string[];
+  startingLineupIds: string[];
+  substituteIds: string[];
+  formation: string;
+  tacticalPlan: string;
+  ourScore?: number;
+  opponentScore?: number;
+  resultText?: string;
+  status: 'Upcoming' | 'Completed' | 'Cancelled';
+  playerPerformances: CampusMatchPlayerPerf[];
+  inGameAdjustments: CampusMatchAdjustment[];
+  postMatchReview: string;
+  nextStagePlan: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CampusResourceLog {
+  id: string;
+  schoolId: string;
+  teamId?: string;
+  date: string;
+  startTime?: string;
+  endTime?: string;
+  coachId: string;
+  coachName: string;
+  serviceCategory: '有偿课时' | '公益课时';
+  serviceHours: number;
+  durationMinutes: number;
+  linkedTrainingId?: string;
+  clubScheduleAdjustment?: string;
+  notes?: string;
+  // 成本及收入字段仅限后端向授权总监/管理员返回，教练员访问时由服务端剥离
+  coachCost?: number;
+  transportCost?: number;
+  otherCost?: number;
+  schoolRevenue?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CampusEvaluationStatsSnapshot {
+  teamCount: number;
+  playerCount: number;
+  trainingCount: number;
+  completedTrainings: number;
+  avgAttendanceRate: number;
+  matchCount: number;
+  completedMatches: number;
+  charityCount: number;
+  totalServiceHours: number;
+}
+
+export interface CampusEvaluationReport {
+  id: string;
+  schoolId: string;
+  periodType: '月度' | '季度' | '学期';
+  periodLabel: string;
+  startDate: string;
+  endDate: string;
+  title: string;
+  statsSnapshot: CampusEvaluationStatsSnapshot;
+  teamBuildingProgress: string;
+  attendanceAndQuality: string;
+  technicalDevelopment: string;
+  tacticalPerformance: string;
+  matchAchievements: string;
+  coachResourceInput: string;
+  existingProblems: string;
+  nextStageWorkPlan: string;
+  authorId: string;
+  authorName: string;
+  status: 'Draft' | 'Finalized';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CampusCharityType =
+  | '幼儿园足球启蒙'
+  | '校园公益足球课'
+  | '足球教育资源帮扶'
+  | '公益赛事及活动'
+  | '教师培训'
+  | '公益器材捐赠';
+
+export interface CampusCharityPhoto {
+  id: string;
+  url: string;
+  caption?: string;
+}
+
+export interface CampusCharityActivity {
+  id: string;
+  schoolId?: string;
+  targetAudience: string;
+  activityType: CampusCharityType;
+  title: string;
+  date: string;
+  coachIds: string[];
+  coachNames: string[];
+  beneficiaryCount: number;
+  charityHours: number;
+  content: string;
+  outcomeSummary: string;
+  equipmentDonated?: string;
+  expenseAmount?: number;
+  photos: CampusCharityPhoto[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CampusAuditLog {
+  id: string;
+  timestamp: string;
+  userId: string;
+  userName: string;
+  role: UserRole;
+  action: 'CREATE' | 'UPDATE' | 'ARCHIVE' | 'DELETE' | 'IMPORT' | 'EXPORT' | 'LINK_CLUB_PLAYER';
+  entityType: string;
+  targetId: string;
+  summary: string;
+}
+
+export interface CampusClubConflict {
+  id: string;
+  coachId: string;
+  coachName: string;
+  date: string;
+  campusSessionId: string;
+  campusTitle: string;
+  campusTime: string;
+  clubSessionId: string;
+  clubTitle: string;
+  clubTeamName: string;
+  severity: 'same_day' | 'time_overlap';
+}
+
+export interface CampusBootstrapResponse {
+  schools: CampusSchool[];
+  teams: CampusTeam[];
+  players: CampusPlayer[];
+  trainings: CampusTrainingSession[];
+  matches: CampusMatch[];
+  resources: CampusResourceLog[];
+  evaluations: CampusEvaluationReport[];
+  charityActivities: CampusCharityActivity[];
+  auditLogs: CampusAuditLog[];
+  conflicts: CampusClubConflict[];
+  coaches: { id: string; name: string; role: UserRole }[];
+  clubPlayersForLinking: { id: string; name: string; teamId: string; teamName: string; birthDate: string }[];
+  canViewCosts: boolean;
+  canEditCampus: boolean;
+  canManageAllSchools: boolean;
+  canExportPlayers: boolean;
+}

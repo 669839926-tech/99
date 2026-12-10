@@ -4,6 +4,7 @@ import express from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import storageHandler from './api/storage';
+import campusHandler from './api/campus';
 
 async function startServer() {
   console.log('[Server] Starting server...');
@@ -19,7 +20,7 @@ async function startServer() {
     if (origin) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
-    } else {
+    } else if (!req.path.startsWith('/api/campus')) {
       res.setHeader('Access-Control-Allow-Origin', '*');
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
@@ -46,14 +47,57 @@ async function startServer() {
     }
   });
 
+  app.use('/api/campus', async (req, res) => {
+    try {
+      await campusHandler(req, res);
+    } catch (error) {
+      console.error('[API Error] /api/campus:', error);
+      res.status(500).json({
+        error: 'Internal Server Error',
+        message: error instanceof Error ? error.message : 'Unknown error'
+      });
+    }
+  });
+
   // Vite middleware for development
   if (process.env.NODE_ENV !== 'production') {
     console.log('[Server] Running in development mode with Vite middleware');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
+    let viteMiddlewares: express.RequestHandler | null = null;
+    let viteInitError: Error | null = null;
+
+    const viteReadyPromise = createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+      },
       appType: 'spa',
+    })
+      .then((vite) => {
+        viteMiddlewares = vite.middlewares;
+        console.log('[Server] Vite middleware initialized');
+        return vite;
+      })
+      .catch((err) => {
+        viteInitError = err instanceof Error ? err : new Error(String(err));
+        console.error('[Server] Vite middleware initialization failed:', viteInitError);
+        return null;
+      });
+
+    app.use(async (req, res, next) => {
+      if (!viteMiddlewares && !viteInitError) {
+        await viteReadyPromise;
+      }
+      if (viteInitError) {
+        res.status(500).send(`Vite initialization error: ${viteInitError.message}`);
+        return;
+      }
+      if (viteMiddlewares) {
+        viteMiddlewares(req, res, next);
+        return;
+      }
+      next();
     });
-    app.use(vite.middlewares);
   } else {
     console.log('[Server] Running in production mode');
     const distPath = path.join(process.cwd(), 'dist');

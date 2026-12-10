@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { LayoutDashboard, Calendar, Trophy, Settings, LogOut, Shirt, User, Cloud, Check, RefreshCw, PenTool, Wallet, TrendingUp, X, BookOpen } from 'lucide-react';
+import { LayoutDashboard, Calendar, Trophy, Settings, LogOut, Shirt, User, Cloud, Check, RefreshCw, PenTool, Wallet, TrendingUp, X, BookOpen, School } from 'lucide-react';
 import { User as UserType, RolePermissions, ModuleId } from '../types';
 import { getCoachingTenure } from './utils';
 
@@ -53,6 +53,7 @@ const Layout: React.FC<LayoutProps> = ({
     { id: 'design', label: '教案设计', icon: PenTool },
     { id: 'training', label: '训练计划', icon: Calendar },
     { id: 'matches', label: '比赛日程', icon: Trophy },
+    { id: 'campus', label: '校园足球共建', icon: School },
   ].filter(item => hasViewPermission(item.id as ModuleId));
 
   const allModulesMap = [
@@ -66,6 +67,7 @@ const Layout: React.FC<LayoutProps> = ({
     if (label === '教案设计') return '教案';
     if (label === '账务管理') return '账务';
     if (label === '球员成长') return '成长';
+    if (label === '校园足球共建') return '校园';
     return label.substring(0, 2);
   };
 
@@ -250,34 +252,34 @@ const Layout: React.FC<LayoutProps> = ({
           </div>
         </main>
 
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-bvb-black/90 backdrop-blur-md border-t border-gray-800 z-30 pb-safe transition-all duration-300">
-            <div className={`flex justify-around items-center h-16 px-1`}>
+        <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-bvb-black/95 backdrop-blur-md border-t border-gray-800 z-30 pb-safe transition-all duration-300">
+            <div className="flex items-center h-16 px-2 overflow-x-auto no-scrollbar gap-1">
               {navItems.map((item) => (
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-all duration-200 active:scale-95 relative ${
+                  className={`flex flex-col items-center justify-center min-w-[54px] flex-1 h-full space-y-1 transition-all duration-200 active:scale-95 relative shrink-0 ${
                     activeTab === item.id ? 'text-bvb-yellow' : 'text-gray-500 hover:text-gray-300'
                   }`}
                 >
                   <div className="relative">
-                      <item.icon className={`w-6 h-6 ${activeTab === item.id ? 'fill-current' : ''}`} strokeWidth={activeTab === item.id ? 2.5 : 2} />
+                      <item.icon className={`w-5 h-5 ${activeTab === item.id ? 'fill-current' : ''}`} strokeWidth={activeTab === item.id ? 2.5 : 2} />
                       {item.id === 'dashboard' && hasNewAnnouncements && (
                           <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full border border-bvb-black"></span>
                       )}
                   </div>
-                  <span className="text-[10px] font-bold scale-90 origin-center">{getMobileLabel(item.label)}</span>
+                  <span className="text-[10px] font-bold scale-90 origin-center whitespace-nowrap">{getMobileLabel(item.label)}</span>
                 </button>
               ))}
                {hasViewPermission('settings') && (
                 <button
                     onClick={() => setActiveTab('settings')}
-                    className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-all duration-200 active:scale-95 ${
+                    className={`flex flex-col items-center justify-center min-w-[54px] flex-1 h-full space-y-1 transition-all duration-200 active:scale-95 shrink-0 ${
                         activeTab === 'settings' ? 'text-bvb-yellow' : 'text-gray-500 hover:text-gray-300'
                     }`}
                     >
-                    <Settings className={`w-6 h-6 ${activeTab === 'settings' ? 'fill-current' : ''}`} strokeWidth={activeTab === 'settings' ? 2.5 : 2} />
-                    <span className="text-[10px] font-bold scale-90 origin-center">设置</span>
+                    <Settings className={`w-5 h-5 ${activeTab === 'settings' ? 'fill-current' : ''}`} strokeWidth={activeTab === 'settings' ? 2.5 : 2} />
+                    <span className="text-[10px] font-bold scale-90 origin-center whitespace-nowrap">设置</span>
                 </button>
                )}
             </div>

@@ -36,6 +36,7 @@ const MODULES: { id: ModuleId; label: string }[] = [
     { id: 'design', label: '教案设计' },
     { id: 'training', label: '训练计划' },
     { id: 'matches', label: '比赛日程' },
+    { id: 'campus', label: '校园足球共建' },
     { id: 'settings', label: '系统设置' },
 ];
 

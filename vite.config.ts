@@ -8,6 +8,10 @@ export default defineConfig(({ mode }) => {
       server: {
         port: 3000,
         host: '0.0.0.0',
+        hmr: false,
+        watch: {
+          ignored: ['**/football_manager_db*.json', '**/campus_football_db*.json'],
+        },
       },
       plugins: [react()],
       define: {
