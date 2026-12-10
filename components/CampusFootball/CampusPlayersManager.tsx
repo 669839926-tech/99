@@ -14,12 +14,17 @@ import {
   AlertTriangle,
   X,
   FileSpreadsheet,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  RotateCcw,
 } from 'lucide-react';
 import {
   CampusSchool,
   CampusTeam,
   CampusPlayer,
   CampusPlayerStatus,
+  Position,
 } from '../../types';
 import {
   createCampusPlayer,
@@ -52,12 +57,74 @@ const SYSTEM_FIELDS: { key: string; label: string; required?: boolean; aliases: 
   { key: 'birthDate', label: '出生日期', aliases: ['出生日期', '生日', 'birthDate', '出生年月'] },
   { key: 'grade', label: '年级', aliases: ['年级', 'grade'] },
   { key: 'className', label: '班级', aliases: ['班级', 'class', 'className'] },
-  { key: 'position', label: '场上位置', aliases: ['场上位置', '位置', 'position'] },
+  { key: 'position', label: '主位置', aliases: ['主位置', '场上位置', '位置', 'position'] },
+  { key: 'secondaryPosition', label: '副位置', aliases: ['副位置', '第二位置', 'secondaryPosition'] },
   { key: 'preferredFoot', label: '惯用脚', aliases: ['惯用脚', 'preferredFoot'] },
   { key: 'jerseyNumber', label: '球衣号码', aliases: ['球衣号码', '号码', '背号', 'jerseyNumber', 'number'] },
   { key: 'joinDate', label: '入队时间', aliases: ['入队时间', 'joinDate'] },
   { key: 'characteristics', label: '球员特点', aliases: ['球员特点', '特点', '备注'] },
 ];
+
+type PlayerSortField = 'default' | 'name' | 'schoolGradeClass' | 'team' | 'position' | 'avgScore' | 'status';
+type SortDirection = 'asc' | 'desc';
+
+const CLUB_POSITIONS: string[] = Object.values(Position);
+const POSITION_GROUPS = ['守门员', '后卫', '中场', '前锋', '边锋', '边后卫'];
+
+const CampusPositionSelect: React.FC<{
+  value: string;
+  onChange: (val: string) => void;
+  disabled?: boolean;
+}> = ({ value, onChange, disabled }) => {
+  const normalized = value || Position.TBD;
+  const isLegacyCustom = Boolean(normalized) && !CLUB_POSITIONS.includes(normalized);
+  return (
+    <select
+      disabled={disabled}
+      value={normalized}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-full border border-gray-200 rounded-lg px-2.5 py-2 bg-white text-xs font-medium text-gray-800 outline-none focus:border-bvb-black"
+    >
+      {isLegacyCustom && (
+        <optgroup label="原导入记录">
+          <option value={normalized}>{normalized}</option>
+        </optgroup>
+      )}
+      <optgroup label="守门员">
+        <option value={Position.GK_ATT}>{Position.GK_ATT}</option>
+        <option value={Position.GK_DEF}>{Position.GK_DEF}</option>
+      </optgroup>
+      <optgroup label="后卫">
+        <option value={Position.CB}>{Position.CB}</option>
+        <option value={Position.LB}>{Position.LB}</option>
+        <option value={Position.RB}>{Position.RB}</option>
+        <option value={Position.LWB}>{Position.LWB}</option>
+        <option value={Position.RWB}>{Position.RWB}</option>
+      </optgroup>
+      <optgroup label="中场">
+        <option value={Position.CAM}>{Position.CAM}</option>
+        <option value={Position.CM}>{Position.CM}</option>
+        <option value={Position.CDM}>{Position.CDM}</option>
+      </optgroup>
+      <optgroup label="前锋">
+        <option value={Position.F9}>{Position.F9}</option>
+        <option value={Position.ST}>{Position.ST}</option>
+        <option value={Position.LW}>{Position.LW}</option>
+        <option value={Position.RW}>{Position.RW}</option>
+      </optgroup>
+      <optgroup label="其他">
+        <option value={Position.TBD}>{Position.TBD}</option>
+      </optgroup>
+    </select>
+  );
+};
+
+const getPlayerAvgScore = (p: CampusPlayer): number => {
+  const scores = [p.physicalScore, p.technicalScore, p.tacticalScore, p.matchScore, p.mentalScore].filter(
+    (n): n is number => typeof n === 'number' && n > 0
+  );
+  return scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : -1;
+};
 
 export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
   token,
@@ -74,9 +141,13 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
 }) => {
   const activeSchools = useMemo(() => schools.filter((s) => !s.isArchived), [schools]);
   const [schoolFilter, setSchoolFilter] = useState<string>('all');
+  const [gradeClassFilter, setGradeClassFilter] = useState<string>('all');
   const [teamFilter, setTeamFilter] = useState<string>('all');
+  const [positionFilter, setPositionFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
+  const [sortField, setSortField] = useState<PlayerSortField>('default');
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
 
   // Batch Selection
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -101,27 +172,185 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
   const [duplicatePolicy, setDuplicatePolicy] = useState<'skip' | 'overwrite'>('skip');
   const [importing, setImporting] = useState(false);
 
+  const schoolNameMap = useMemo(() => new Map(schools.map((s) => [s.id, s.name])), [schools]);
+  const teamNameMap = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
+
+  const gradeClassOptions = useMemo(() => {
+    const set = new Set<string>();
+    players.forEach((p) => {
+      if (p.isArchived) return;
+      if (schoolFilter !== 'all' && p.schoolId !== schoolFilter) return;
+      const gc = `${p.grade || ''}${p.className || ''}`.trim();
+      if (gc) set.add(gc);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }));
+  }, [players, schoolFilter]);
+
+  const legacyPositionOptions = useMemo(() => {
+    const customSet = new Set<string>();
+    players.forEach((p) => {
+      if (p.isArchived) return;
+      if (schoolFilter !== 'all' && p.schoolId !== schoolFilter) return;
+      [p.position, p.secondaryPosition].forEach((raw) => {
+        const pos = (raw || '').trim();
+        if (pos && !CLUB_POSITIONS.includes(pos)) customSet.add(pos);
+      });
+    });
+    return Array.from(customSet).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  }, [players, schoolFilter]);
+
   const filteredPlayers = useMemo(() => {
-    return players.filter((p) => {
+    const list = players.filter((p) => {
       if (p.isArchived) return false;
       if (schoolFilter !== 'all' && p.schoolId !== schoolFilter) return false;
+      if (gradeClassFilter !== 'all') {
+        const gc = `${p.grade || ''}${p.className || ''}`.trim();
+        if (gc !== gradeClassFilter) return false;
+      }
       if (teamFilter !== 'all') {
         if (teamFilter === 'unassigned' && p.teamId) return false;
         if (teamFilter !== 'unassigned' && p.teamId !== teamFilter) return false;
       }
+      if (positionFilter !== 'all') {
+        const pos = (p.position || '').trim();
+        const secPos = (p.secondaryPosition || '').trim();
+        if (positionFilter.startsWith('group:')) {
+          const kw = positionFilter.slice(6);
+          if (!pos.includes(kw) && !secPos.includes(kw)) return false;
+        } else if (pos !== positionFilter && secPos !== positionFilter) {
+          return false;
+        }
+      }
       if (statusFilter !== 'all' && p.status !== statusFilter) return false;
       if (searchTerm.trim()) {
         const q = searchTerm.trim().toLowerCase();
+        const sName = (schoolNameMap.get(p.schoolId) || '').toLowerCase();
+        const tName = (teamNameMap.get(p.teamId || '') || '').toLowerCase();
         const match =
           p.name.toLowerCase().includes(q) ||
-          (p.grade || '').toLowerCase().includes(q) ||
-          (p.className || '').toLowerCase().includes(q) ||
-          (p.position || '').toLowerCase().includes(q);
+          sName.includes(q) ||
+          tName.includes(q) ||
+          `${p.grade || ''}${p.className || ''}`.toLowerCase().includes(q) ||
+          (p.position || '').toLowerCase().includes(q) ||
+          (p.secondaryPosition || '').toLowerCase().includes(q) ||
+          String(p.jerseyNumber || '').toLowerCase().includes(q);
         if (!match) return false;
       }
       return true;
     });
-  }, [players, schoolFilter, teamFilter, statusFilter, searchTerm]);
+
+    if (sortField === 'default') return list;
+
+    const dir = sortDirection === 'asc' ? 1 : -1;
+    const cmpText = (a: string, b: string) => a.localeCompare(b, 'zh-CN', { numeric: true });
+
+    return [...list].sort((a, b) => {
+      let res = 0;
+      switch (sortField) {
+        case 'name':
+          res = cmpText(a.name || '', b.name || '');
+          break;
+        case 'schoolGradeClass': {
+          const sa = schoolNameMap.get(a.schoolId) || '';
+          const sb = schoolNameMap.get(b.schoolId) || '';
+          res = cmpText(sa, sb);
+          if (res === 0) {
+            const gca = `${a.grade || ''}${a.className || ''}`.trim();
+            const gcb = `${b.grade || ''}${b.className || ''}`.trim();
+            res = cmpText(gca, gcb);
+          }
+          if (res === 0) res = cmpText(a.name || '', b.name || '');
+          break;
+        }
+        case 'team': {
+          const ta = a.teamId ? teamNameMap.get(a.teamId) || '' : '未分队';
+          const tb = b.teamId ? teamNameMap.get(b.teamId) || '' : '未分队';
+          res = cmpText(ta, tb);
+          if (res === 0) res = cmpText(a.name || '', b.name || '');
+          break;
+        }
+        case 'position': {
+          res = cmpText(a.position || Position.TBD, b.position || Position.TBD);
+          if (res === 0) {
+            res = cmpText(a.secondaryPosition || Position.TBD, b.secondaryPosition || Position.TBD);
+          }
+          if (res === 0) {
+            const ja = Number(a.jerseyNumber) || 999;
+            const jb = Number(b.jerseyNumber) || 999;
+            res = ja - jb;
+          }
+          if (res === 0) res = cmpText(a.name || '', b.name || '');
+          break;
+        }
+        case 'avgScore':
+          res = getPlayerAvgScore(a) - getPlayerAvgScore(b);
+          break;
+        case 'status':
+          res = cmpText(a.status || '', b.status || '');
+          break;
+        default:
+          res = 0;
+      }
+      return res * dir;
+    });
+  }, [
+    players,
+    schoolFilter,
+    gradeClassFilter,
+    teamFilter,
+    positionFilter,
+    statusFilter,
+    searchTerm,
+    sortField,
+    sortDirection,
+    schoolNameMap,
+    teamNameMap,
+  ]);
+
+  const handleToggleSort = (field: Exclude<PlayerSortField, 'default'>) => {
+    if (sortField === field) {
+      if (sortDirection === 'asc') {
+        setSortDirection('desc');
+      } else {
+        setSortField('default');
+        setSortDirection('asc');
+      }
+    } else {
+      setSortField(field);
+      setSortDirection(field === 'avgScore' ? 'desc' : 'asc');
+    }
+  };
+
+  const hasActiveFilters =
+    schoolFilter !== 'all' ||
+    gradeClassFilter !== 'all' ||
+    teamFilter !== 'all' ||
+    positionFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    searchTerm.trim() !== '' ||
+    sortField !== 'default';
+
+  const handleResetFilters = () => {
+    setSchoolFilter('all');
+    setGradeClassFilter('all');
+    setTeamFilter('all');
+    setPositionFilter('all');
+    setStatusFilter('all');
+    setSearchTerm('');
+    setSortField('default');
+    setSortDirection('asc');
+  };
+
+  const renderSortIcon = (field: Exclude<PlayerSortField, 'default'>) => {
+    if (sortField !== field) {
+      return <ArrowUpDown className="w-3.5 h-3.5 text-gray-400 opacity-60 group-hover:opacity-100" />;
+    }
+    return sortDirection === 'asc' ? (
+      <ArrowUp className="w-3.5 h-3.5 text-bvb-black" />
+    ) : (
+      <ArrowDown className="w-3.5 h-3.5 text-bvb-black" />
+    );
+  };
 
   const openCreateModal = () => {
     setEditingPlayerId(null);
@@ -133,7 +362,8 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
       birthDate: '',
       grade: '',
       className: '',
-      position: '中场',
+      position: Position.TBD,
+      secondaryPosition: Position.TBD,
       preferredFoot: '右脚',
       jerseyNumber: '',
       joinDate: new Date().toISOString().split('T')[0],
@@ -160,7 +390,12 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
 
   const openEditModal = (p: CampusPlayer) => {
     setEditingPlayerId(p.id);
-    setDraft(JSON.parse(JSON.stringify(p)));
+    const cloned = JSON.parse(JSON.stringify(p)) as CampusPlayer;
+    setDraft({
+      ...cloned,
+      position: cloned.position || Position.TBD,
+      secondaryPosition: cloned.secondaryPosition || Position.TBD,
+    });
     setIsModalOpen(true);
   };
 
@@ -204,7 +439,8 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
         出生日期: '2016-05-12',
         年级: '三年级',
         班级: '2班',
-        场上位置: '前锋',
+        主位置: Position.ST,
+        副位置: Position.LW,
         惯用脚: '右脚',
         球衣号码: 10,
         入队时间: new Date().toISOString().split('T')[0],
@@ -280,7 +516,8 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
         birthDate,
         grade,
         className,
-        position: getVal('position') || '待定',
+        position: getVal('position') || Position.TBD,
+        secondaryPosition: getVal('secondaryPosition') || Position.TBD,
         preferredFoot: getVal('preferredFoot') || '右脚',
         jerseyNumber: getVal('jerseyNumber'),
         joinDate: getVal('joinDate'),
@@ -357,7 +594,8 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
         出生日期: p.birthDate,
         年级: p.grade,
         班级: p.className,
-        场上位置: p.position,
+        主位置: p.position || Position.TBD,
+        副位置: p.secondaryPosition || Position.TBD,
         惯用脚: p.preferredFoot,
         球衣号码: p.jerseyNumber ?? '',
         入队时间: p.joinDate,
@@ -396,26 +634,86 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
   return (
     <div className="space-y-5">
       {/* Toolbar */}
-      <div className="bg-white border border-gray-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1">
-          <div className="relative min-w-[200px] flex-1 max-w-xs">
+      <div className="bg-white border border-gray-200 rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="relative min-w-[210px] flex-1 max-w-sm">
             <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="搜索姓名、年级班级、位置..."
-              className="w-full pl-9 pr-3 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl outline-none"
+              placeholder="搜索姓名、学校、年级班级、位置、号码..."
+              className="w-full pl-9 pr-3 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-bvb-black"
             />
           </div>
 
+          <div className="flex flex-wrap items-center gap-2">
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-xl inline-flex items-center gap-1"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> 重置筛选/排序
+              </button>
+            )}
+            {canEditCampus && selectedIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setIsBatchTransferOpen(true)}
+                className="px-3 py-2 bg-gray-900 text-bvb-yellow text-xs font-bold rounded-xl flex items-center gap-1.5"
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" /> 批量调配 ({selectedIds.length})
+              </button>
+            )}
+            {canExportPlayers && (
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                className="px-3 py-2 bg-white border border-gray-200 hover:bg-gray-50 text-gray-800 text-xs font-bold rounded-xl flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" /> 导出Excel
+              </button>
+            )}
+            {canEditCampus && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportSchoolId(schoolFilter !== 'all' ? schoolFilter : activeSchools[0]?.id || '');
+                    setImportTeamId('');
+                    setRawHeaders([]);
+                    setRawRows([]);
+                    setIsImportOpen(true);
+                  }}
+                  disabled={activeSchools.length === 0}
+                  className="px-3 py-2 bg-white border border-gray-200 hover:bg-gray-50 text-gray-800 text-xs font-bold rounded-xl flex items-center gap-1.5 disabled:opacity-40"
+                >
+                  <Upload className="w-3.5 h-3.5" /> Excel导入
+                </button>
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  disabled={activeSchools.length === 0}
+                  className="px-4 py-2 bg-bvb-yellow text-bvb-black text-xs font-black rounded-xl hover:brightness-95 flex items-center gap-1.5 disabled:opacity-40"
+                >
+                  <Plus className="w-4 h-4" /> 新增球员
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Multi-dimension Filter & Sort Bar */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-2 border-t border-gray-100">
           <select
             value={schoolFilter}
             onChange={(e) => {
               setSchoolFilter(e.target.value);
+              setGradeClassFilter('all');
               setTeamFilter('all');
             }}
-            className="text-xs bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 outline-none"
+            className="text-xs bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 outline-none font-medium text-gray-800"
           >
             <option value="all">全部合作学校</option>
             {activeSchools.map((s) => (
@@ -424,9 +722,20 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
           </select>
 
           <select
+            value={gradeClassFilter}
+            onChange={(e) => setGradeClassFilter(e.target.value)}
+            className="text-xs bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 outline-none font-medium text-gray-800"
+          >
+            <option value="all">全部年级班级</option>
+            {gradeClassOptions.map((gc) => (
+              <option key={gc} value={gc}>{gc}</option>
+            ))}
+          </select>
+
+          <select
             value={teamFilter}
             onChange={(e) => setTeamFilter(e.target.value)}
-            className="text-xs bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 outline-none"
+            className="text-xs bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 outline-none font-medium text-gray-800"
           >
             <option value="all">全部校队</option>
             <option value="unassigned">未分队待选</option>
@@ -438,62 +747,69 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
           </select>
 
           <select
+            value={positionFilter}
+            onChange={(e) => setPositionFilter(e.target.value)}
+            className="text-xs bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 outline-none font-medium text-gray-800"
+          >
+            <option value="all">全部位置</option>
+            <optgroup label="按位置大类筛选（含主/副位置）">
+              {POSITION_GROUPS.map((kw) => (
+                <option key={`grp-${kw}`} value={`group:${kw}`}>包含：{kw}</option>
+              ))}
+            </optgroup>
+            <optgroup label="按具体标准位置筛选（含主/副位置）">
+              {CLUB_POSITIONS.map((pos) => (
+                <option key={`std-${pos}`} value={pos}>{pos}</option>
+              ))}
+            </optgroup>
+            {legacyPositionOptions.length > 0 && (
+              <optgroup label="原导入位置记录">
+                {legacyPositionOptions.map((pos) => (
+                  <option key={`legacy-${pos}`} value={pos}>{pos}</option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+
+          <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="text-xs bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 outline-none"
+            className="text-xs bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 outline-none font-medium text-gray-800"
           >
             <option value="all">全部状态</option>
             {PLAYER_STATUSES.map((st) => (
               <option key={st} value={st}>{st}</option>
             ))}
           </select>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {canEditCampus && selectedIds.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setIsBatchTransferOpen(true)}
-              className="px-3 py-2 bg-gray-900 text-bvb-yellow text-xs font-bold rounded-xl flex items-center gap-1.5"
+          <div className="flex items-center gap-1">
+            <select
+              value={sortField === 'default' ? 'default' : `${sortField}:${sortDirection}`}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === 'default') {
+                  setSortField('default');
+                  setSortDirection('asc');
+                } else {
+                  const [f, d] = v.split(':') as [Exclude<PlayerSortField, 'default'>, SortDirection];
+                  setSortField(f);
+                  setSortDirection(d);
+                }
+              }}
+              className="w-full text-xs bg-amber-50/70 border border-amber-200 rounded-xl px-2.5 py-2 outline-none font-bold text-gray-900"
             >
-              <ArrowLeftRight className="w-3.5 h-3.5" /> 批量调配 ({selectedIds.length})
-            </button>
-          )}
-          {canExportPlayers && (
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              className="px-3 py-2 bg-white border border-gray-200 hover:bg-gray-50 text-gray-800 text-xs font-bold rounded-xl flex items-center gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5" /> 导出Excel
-            </button>
-          )}
-          {canEditCampus && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setImportSchoolId(schoolFilter !== 'all' ? schoolFilter : activeSchools[0]?.id || '');
-                  setImportTeamId('');
-                  setRawHeaders([]);
-                  setRawRows([]);
-                  setIsImportOpen(true);
-                }}
-                disabled={activeSchools.length === 0}
-                className="px-3 py-2 bg-white border border-gray-200 hover:bg-gray-50 text-gray-800 text-xs font-bold rounded-xl flex items-center gap-1.5 disabled:opacity-40"
-              >
-                <Upload className="w-3.5 h-3.5" /> Excel导入
-              </button>
-              <button
-                type="button"
-                onClick={openCreateModal}
-                disabled={activeSchools.length === 0}
-                className="px-4 py-2 bg-bvb-yellow text-bvb-black text-xs font-black rounded-xl hover:brightness-95 flex items-center gap-1.5 disabled:opacity-40"
-              >
-                <Plus className="w-4 h-4" /> 新增球员
-              </button>
-            </>
-          )}
+              <option value="default">排序：默认顺序</option>
+              <option value="schoolGradeClass:asc">学校/年级班级 ↑ (升序)</option>
+              <option value="schoolGradeClass:desc">学校/年级班级 ↓ (降序)</option>
+              <option value="team:asc">所属校队 ↑ (升序)</option>
+              <option value="team:desc">所属校队 ↓ (降序)</option>
+              <option value="position:asc">场上位置 ↑ (升序)</option>
+              <option value="position:desc">场上位置 ↓ (降序)</option>
+              <option value="name:asc">姓名 ↑ (A-Z)</option>
+              <option value="avgScore:desc">能力均分 ↓ (高到低)</option>
+              <option value="status:asc">球员状态 ↑</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -515,25 +831,78 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-gray-50 border-b border-gray-200 text-gray-500 font-semibold">
+                <tr className="bg-gray-50 border-b border-gray-200 text-gray-500 font-semibold select-none">
                   {canEditCampus && (
                     <th className="py-3 pl-4 pr-2 w-8">
                       <input
                         type="checkbox"
-                        checked={filteredPlayers.length > 0 && selectedIds.length === filteredPlayers.length}
-                        onChange={(e) =>
-                          setSelectedIds(e.target.checked ? filteredPlayers.map((p) => p.id) : [])
-                        }
+                        checked={filteredPlayers.length > 0 && filteredPlayers.every((p) => selectedIds.includes(p.id))}
+                        onChange={(e) => {
+                          const visibleIds = filteredPlayers.map((p) => p.id);
+                          if (e.target.checked) {
+                            setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+                          } else {
+                            setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+                          }
+                        }}
                       />
                     </th>
                   )}
-                  <th className="py-3 px-3">姓名 / 性别</th>
-                  <th className="py-3 px-3">学校与年级班级</th>
-                  <th className="py-3 px-3">所属校队</th>
-                  <th className="py-3 px-3">位置 / 号码</th>
-                  <th className="py-3 px-3">能力均分</th>
+                  <th className="py-3 px-3">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('name')}
+                      className="group inline-flex items-center gap-1 hover:text-gray-900 font-semibold"
+                    >
+                      姓名 / 性别 {renderSortIcon('name')}
+                    </button>
+                  </th>
+                  <th className="py-3 px-3">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('schoolGradeClass')}
+                      className="group inline-flex items-center gap-1 hover:text-gray-900 font-semibold"
+                    >
+                      学校与年级班级 {renderSortIcon('schoolGradeClass')}
+                    </button>
+                  </th>
+                  <th className="py-3 px-3">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('team')}
+                      className="group inline-flex items-center gap-1 hover:text-gray-900 font-semibold"
+                    >
+                      所属校队 {renderSortIcon('team')}
+                    </button>
+                  </th>
+                  <th className="py-3 px-3">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('position')}
+                      className="group inline-flex items-center gap-1 hover:text-gray-900 font-semibold"
+                    >
+                      位置 / 号码 {renderSortIcon('position')}
+                    </button>
+                  </th>
+                  <th className="py-3 px-3">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('avgScore')}
+                      className="group inline-flex items-center gap-1 hover:text-gray-900 font-semibold"
+                    >
+                      能力均分 {renderSortIcon('avgScore')}
+                    </button>
+                  </th>
                   <th className="py-3 px-3">俱乐部关联</th>
-                  <th className="py-3 px-3">状态</th>
+                  <th className="py-3 px-3">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('status')}
+                      className="group inline-flex items-center gap-1 hover:text-gray-900 font-semibold"
+                    >
+                      状态 {renderSortIcon('status')}
+                    </button>
+                  </th>
                   <th className="py-3 pr-4 text-right">操作</th>
                 </tr>
               </thead>
@@ -570,7 +939,17 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
                       </td>
                       <td className="py-3 px-3 text-gray-700 font-medium">{t?.name || '待分队'}</td>
                       <td className="py-3 px-3 text-gray-700">
-                        {p.position} · {p.jerseyNumber ? `#${p.jerseyNumber}` : '未定号'} ({p.preferredFoot})
+                        <div className="flex flex-wrap items-center gap-1 font-semibold text-gray-800">
+                          <span>{p.position || Position.TBD}</span>
+                          {p.secondaryPosition && p.secondaryPosition !== Position.TBD && p.secondaryPosition !== '待定' && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
+                              副: {p.secondaryPosition}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-gray-500">
+                          {p.jerseyNumber ? `#${p.jerseyNumber}` : '未定号'} · {p.preferredFoot}
+                        </div>
                       </td>
                       <td className="py-3 px-3 font-mono tabular-nums font-bold text-gray-800">{avg}</td>
                       <td className="py-3 px-3">
@@ -733,7 +1112,7 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <div>
                   <label className="block font-bold text-gray-700 mb-1">年级</label>
                   <input
@@ -749,14 +1128,6 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
                     value={draft.className || ''}
                     onChange={(e) => setDraft((p) => ({ ...p, className: e.target.value }))}
                     placeholder="如 2班"
-                    className="w-full border border-gray-200 rounded-lg px-2.5 py-2"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-gray-700 mb-1">场上位置</label>
-                  <input
-                    value={draft.position || ''}
-                    onChange={(e) => setDraft((p) => ({ ...p, position: e.target.value }))}
                     className="w-full border border-gray-200 rounded-lg px-2.5 py-2"
                   />
                 </div>
@@ -778,6 +1149,23 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
                     value={draft.jerseyNumber ?? ''}
                     onChange={(e) => setDraft((p) => ({ ...p, jerseyNumber: e.target.value }))}
                     className="w-full border border-gray-200 rounded-lg px-2.5 py-2"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">主位置</label>
+                  <CampusPositionSelect
+                    value={draft.position || Position.TBD}
+                    onChange={(val) => setDraft((p) => ({ ...p, position: val }))}
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">副位置</label>
+                  <CampusPositionSelect
+                    value={draft.secondaryPosition || Position.TBD}
+                    onChange={(val) => setDraft((p) => ({ ...p, secondaryPosition: val }))}
                   />
                 </div>
               </div>
@@ -1067,7 +1455,7 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
                             <th className="py-2 px-3">性别</th>
                             <th className="py-2 px-3">出生日期</th>
                             <th className="py-2 px-3">年级班级</th>
-                            <th className="py-2 px-3">位置</th>
+                            <th className="py-2 px-3">主 / 副位置</th>
                             <th className="py-2 px-3">查重状态</th>
                           </tr>
                         </thead>
@@ -1079,7 +1467,10 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
                               <td className="py-2 px-3">{r.gender}</td>
                               <td className="py-2 px-3 font-mono">{r.birthDate || '-'}</td>
                               <td className="py-2 px-3">{r.grade}{r.className}</td>
-                              <td className="py-2 px-3">{r.position}</td>
+                              <td className="py-2 px-3">
+                                {r.position}
+                                {r.secondaryPosition && r.secondaryPosition !== Position.TBD ? ` / ${r.secondaryPosition}` : ''}
+                              </td>
                               <td className="py-2 px-3">
                                 {r.isDuplicate ? (
                                   <span className="text-amber-700 font-bold">{r.duplicateReason}</span>

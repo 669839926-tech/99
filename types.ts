@@ -1016,7 +1016,8 @@ export interface CampusPlayer {
   birthDate: string; // YYYY-MM-DD
   grade: string; // 年级
   className: string; // 班级
-  position: string; // 场上位置
+  position: string; // 主位置（与俱乐部 Position 枚举一致，兼容历史导入字符串）
+  secondaryPosition?: string; // 副位置
   preferredFoot: '左脚' | '右脚' | '双脚';
   jerseyNumber?: number | string;
   joinDate: string; // 入队时间
