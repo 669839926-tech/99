@@ -26,6 +26,7 @@ import {
   deleteCampusTeam,
   batchTransferCampusPlayers,
 } from '../../services/campusService';
+import { CampusPlayerAvatar } from './CampusPlayerAvatar';
 
 interface CampusTeamsManagerProps {
   token: string;
@@ -623,6 +624,13 @@ export const CampusTeamsManager: React.FC<CampusTeamsManagerProps> = ({
                               )
                             }
                             className="rounded"
+                          />
+                          <CampusPlayerAvatar
+                            avatar={p.avatar}
+                            name={p.name}
+                            gender={p.gender}
+                            sizeClass="w-8 h-8"
+                            textClass="text-xs"
                           />
                           <div>
                             <span className="font-bold text-gray-900">{p.name}</span>

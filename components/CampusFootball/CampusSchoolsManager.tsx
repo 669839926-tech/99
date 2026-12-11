@@ -36,6 +36,7 @@ import {
   updateCampusSchool,
   deleteCampusSchool,
 } from '../../services/campusService';
+import { CampusPlayerAvatar } from './CampusPlayerAvatar';
 
 interface CampusSchoolsManagerProps {
   token: string;
@@ -484,7 +485,18 @@ export const CampusSchoolsManager: React.FC<CampusSchoolsManagerProps> = ({
                 <tbody className="divide-y divide-gray-100">
                   {sPlayers.map((p) => (
                     <tr key={p.id}>
-                      <td className="py-2.5 pr-3 font-bold text-gray-900">{p.name} ({p.gender})</td>
+                      <td className="py-2.5 pr-3 font-bold text-gray-900">
+                        <div className="flex items-center gap-2">
+                          <CampusPlayerAvatar
+                            avatar={p.avatar}
+                            name={p.name}
+                            gender={p.gender}
+                            sizeClass="w-8 h-8"
+                            textClass="text-xs"
+                          />
+                          <span>{p.name} ({p.gender})</span>
+                        </div>
+                      </td>
                       <td className="py-2.5 px-2 text-gray-600">{p.grade}{p.className}</td>
                       <td className="py-2.5 px-2 text-gray-700">{sTeams.find((t) => t.id === p.teamId)?.name || '待分队'}</td>
                       <td className="py-2.5 px-2 text-gray-600">{p.position}</td>

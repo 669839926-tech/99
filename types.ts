@@ -1012,6 +1012,7 @@ export interface CampusPlayer {
   schoolId: string;
   teamId?: string;
   name: string;
+  avatar?: string;
   gender: '男' | '女';
   birthDate: string; // YYYY-MM-DD
   grade: string; // 年级

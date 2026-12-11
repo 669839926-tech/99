@@ -858,6 +858,19 @@ const validateString = (v: any, maxLen = 500): string => {
   return v.trim().slice(0, maxLen);
 };
 
+const sanitizeAvatar = (v: any): string | undefined => {
+  if (typeof v !== 'string') return undefined;
+  const trimmed = v.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('data:image/')) {
+    return trimmed.slice(0, 600000);
+  }
+  if (/^(https?:\/\/|\/)/i.test(trimmed)) {
+    return trimmed.slice(0, 1000);
+  }
+  return undefined;
+};
+
 export default async function campusHandler(req: any, res: any) {
   try {
     const urlPath = (req.path || req.url || '').split('?')[0];
@@ -1434,6 +1447,7 @@ export default async function campusHandler(req: any, res: any) {
           schoolId,
           teamId: b.teamId || undefined,
           name,
+          avatar: sanitizeAvatar(b.avatar),
           gender: b.gender === '女' ? '女' : '男',
           birthDate: validateString(b.birthDate, 20),
           grade: validateString(b.grade, 30),
@@ -1503,6 +1517,7 @@ export default async function campusHandler(req: any, res: any) {
           ...b,
           id: existing.id,
           schoolId: existing.schoolId,
+          avatar: b.avatar !== undefined ? sanitizeAvatar(b.avatar) : existing.avatar,
           linkConfirmedBy: linkChanged && b.linkedClubPlayerId ? scope.user.name : existing.linkConfirmedBy,
           linkConfirmedAt: linkChanged && b.linkedClubPlayerId ? nowIso : existing.linkConfirmedAt,
           updatedAt: nowIso,

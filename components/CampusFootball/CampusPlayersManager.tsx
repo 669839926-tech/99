@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   Shirt,
@@ -18,6 +18,7 @@ import {
   ArrowUp,
   ArrowDown,
   RotateCcw,
+  Camera,
 } from 'lucide-react';
 import {
   CampusSchool,
@@ -35,6 +36,8 @@ import {
   batchTransferCampusPlayers,
   exportCampusPlayersAuthorized,
 } from '../../services/campusService';
+import { compressImageFile } from '../../utils/imageCompression';
+import { CampusPlayerAvatar } from './CampusPlayerAvatar';
 
 interface CampusPlayersManagerProps {
   token: string;
@@ -164,6 +167,8 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
   const [newEvalText, setNewEvalText] = useState('');
   const [newEvalStage, setNewEvalStage] = useState('阶段评估');
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [deleteTargetPlayer, setDeleteTargetPlayer] = useState<CampusPlayer | null>(null);
 
   // Excel Import Wizard State
@@ -362,6 +367,7 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
       schoolId: schoolFilter !== 'all' ? schoolFilter : activeSchools[0]?.id || '',
       teamId: teamFilter !== 'all' && teamFilter !== 'unassigned' ? teamFilter : '',
       name: '',
+      avatar: '',
       gender: '男',
       birthDate: '',
       grade: '',
@@ -397,10 +403,35 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
     const cloned = JSON.parse(JSON.stringify(p)) as CampusPlayer;
     setDraft({
       ...cloned,
+      avatar: cloned.avatar || '',
       position: cloned.position || Position.TBD,
       secondaryPosition: cloned.secondaryPosition || Position.TBD,
     });
     setIsModalOpen(true);
+  };
+
+  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      onError('请选择图片文件（支持 JPG、PNG、WebP）');
+      return;
+    }
+    setUploadingAvatar(true);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 400,
+        maxHeight: 400,
+        quality: 0.82,
+        mimeType: 'image/jpeg',
+      });
+      setDraft((prev) => ({ ...prev, avatar: compressed }));
+    } catch {
+      onError('头像图片读取或压缩失败，请更换图片后重试');
+    } finally {
+      setUploadingAvatar(false);
+    }
   };
 
   const handleSavePlayer = async (e: React.FormEvent) => {
@@ -950,8 +981,35 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
                         </td>
                       )}
                       <td className="py-3 px-3">
-                        <div className="font-bold text-gray-900">{p.name}</div>
-                        <div className="text-[11px] text-gray-500">{p.gender} · {p.birthDate || '生日未填'}</div>
+                        <div className="flex items-center gap-2.5">
+                          <CampusPlayerAvatar
+                            avatar={p.avatar}
+                            name={p.name}
+                            gender={p.gender}
+                            sizeClass="w-9 h-9 md:w-10 md:h-10"
+                            textClass="text-sm"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-gray-900 flex items-center gap-1.5">
+                              <span className="truncate max-w-[120px] md:max-w-none">{p.name}</span>
+                              <span
+                                className={`text-[9px] px-1.5 py-0.5 rounded-full font-black leading-none ${
+                                  p.gender === '女'
+                                    ? 'bg-pink-50 text-pink-500 border border-pink-100'
+                                    : 'bg-blue-50 text-blue-500 border border-blue-100'
+                                }`}
+                              >
+                                {p.gender === '女' ? '♀' : '♂'}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-gray-500 flex items-center gap-1.5 mt-0.5">
+                              {p.jerseyNumber ? (
+                                <span className="font-mono font-bold text-gray-600">#{p.jerseyNumber}</span>
+                              ) : null}
+                              <span>{p.birthDate || '生日未填'}</span>
+                            </div>
+                          </div>
+                        </div>
                       </td>
                       <td className="py-3 px-3">
                         <div className="font-semibold text-gray-800">{s?.name || '-'}</div>
@@ -1052,6 +1110,77 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
               </button>
             </div>
             <form onSubmit={handleSavePlayer} className="p-6 overflow-y-auto space-y-5 text-xs">
+              {/* Player Avatar Upload Header */}
+              <div className="flex flex-col sm:flex-row items-center gap-4 bg-gray-50 border border-gray-200 rounded-2xl p-4">
+                <div className="relative group shrink-0">
+                  <CampusPlayerAvatar
+                    avatar={draft.avatar}
+                    name={draft.name || '新球员'}
+                    gender={draft.gender}
+                    sizeClass="w-20 h-20 md:w-24 md:h-24"
+                    textClass="text-2xl"
+                    className="border-4 border-bvb-yellow shadow-md"
+                  />
+                  {canEditCampus && (
+                    <button
+                      type="button"
+                      disabled={uploadingAvatar}
+                      onClick={() => avatarInputRef.current?.click()}
+                      className="absolute inset-0 rounded-full bg-black/50 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                      title={draft.avatar ? '更换头像' : '上传头像'}
+                    >
+                      <Camera className="w-5 h-5 text-white mb-0.5" />
+                      <span className="text-[10px] text-white font-bold">
+                        {uploadingAvatar ? '处理中...' : draft.avatar ? '更换头像' : '上传头像'}
+                      </span>
+                    </button>
+                  )}
+                  {draft.jerseyNumber ? (
+                    <div className="absolute -bottom-1 -right-1 w-7 h-7 bg-bvb-black text-bvb-yellow rounded-full flex items-center justify-center font-mono font-black border-2 border-white text-[11px] shadow-xs">
+                      {draft.jerseyNumber}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="flex-1 text-center sm:text-left space-y-2">
+                  <div>
+                    <div className="font-bold text-sm text-gray-900">校园球员头像照片</div>
+                    <p className="text-[11px] text-gray-500 mt-0.5">
+                      支持上传球员个人半身/头像照片（自动压缩至轻量规格保存）；未上传时将显示默认姓名首字头像。
+                    </p>
+                  </div>
+                  {canEditCampus && (
+                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                      <input
+                        ref={avatarInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={handleAvatarFileChange}
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingAvatar}
+                        onClick={() => avatarInputRef.current?.click()}
+                        className="px-3 py-1.5 bg-bvb-black text-bvb-yellow font-bold rounded-lg inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-50"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        {uploadingAvatar ? '图片压缩中...' : draft.avatar ? '更换头像' : '上传头像'}
+                      </button>
+                      {draft.avatar && (
+                        <button
+                          type="button"
+                          onClick={() => setDraft((prev) => ({ ...prev, avatar: '' }))}
+                          className="px-3 py-1.5 bg-white border border-gray-200 text-gray-600 hover:text-red-600 hover:border-red-200 font-bold rounded-lg inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> 移除头像
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-bold text-gray-700 mb-1">所属合作学校 *</label>

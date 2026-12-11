@@ -1,30 +1,6 @@
 {
   "schools": [
     {
-      "id": "cs-1796912167215-ab60",
-      "name": "镇远县第一小学",
-      "schoolType": "小学",
-      "address": "",
-      "schoolPrincipal": "",
-      "contactName": "",
-      "contactPhone": "",
-      "cooperationStartDate": "2026-09-23",
-      "cooperationCycle": "1学年",
-      "clubLeadId": "u1",
-      "clubLeadName": "王浩宇",
-      "coachIds": [],
-      "cooperationType": "基础技术合作",
-      "cooperationContent": "",
-      "stageGoals": "",
-      "responsibilitiesAndScope": "",
-      "agreements": [],
-      "communicationLogs": [],
-      "status": "正常开展",
-      "isArchived": false,
-      "createdAt": "2026-12-10T14:16:07.215Z",
-      "updatedAt": "2026-12-10T14:16:07.215Z"
-    },
-    {
       "id": "cs-1796910729551-oxex",
       "name": "镇远县第二初级中学",
       "schoolType": "初中",
@@ -68,34 +44,168 @@
       "status": "active",
       "createdAt": "2026-12-10T14:10:01.618Z",
       "updatedAt": "2026-12-10T14:10:10.492Z"
-    },
-    {
-      "id": "ct-1796910756115-roam",
-      "schoolId": "cs-1796910729551-oxex",
-      "name": "二中男队",
-      "category": "男校队",
-      "ageGroup": "初中组",
-      "gender": "男",
-      "coachId": "u1",
-      "coachName": "王浩宇",
-      "assistantCoachIds": [],
-      "teamGoals": "",
-      "tacticalModel": "",
-      "weeklySchedule": [],
-      "stageTrainingFocus": "",
-      "rosterHistory": [],
-      "status": "active",
-      "createdAt": "2026-12-10T13:52:36.115Z",
-      "updatedAt": "2026-12-10T13:52:36.115Z"
     }
   ],
-  "players": [],
+  "players": [
+    {
+      "id": "cp-1796978390250-f3jxv",
+      "schoolId": "cs-1796910729551-oxex",
+      "name": "123",
+      "gender": "男",
+      "birthDate": "",
+      "grade": "",
+      "className": "",
+      "position": "位置待定",
+      "secondaryPosition": "位置待定",
+      "preferredFoot": "右脚",
+      "jerseyNumber": "",
+      "joinDate": "2026-12-11",
+      "status": "在训",
+      "isClubMember": false,
+      "physicalAbility": "",
+      "physicalScore": 6,
+      "technicalAbility": "",
+      "technicalScore": 6,
+      "tacticalUnderstanding": "",
+      "tacticalScore": 6,
+      "matchAbility": "",
+      "matchScore": 6,
+      "mentalAttitude": "",
+      "mentalScore": 6,
+      "characteristics": "",
+      "stageGoal": "",
+      "coachEvaluations": [],
+      "createdAt": "2026-12-11T08:39:50.250Z",
+      "updatedAt": "2026-12-11T08:39:50.250Z"
+    }
+  ],
   "trainings": [],
   "matches": [],
   "resources": [],
   "evaluations": [],
   "charityActivities": [],
   "auditLogs": [
+    {
+      "id": "audit-1796978897677-2clw5",
+      "timestamp": "2026-12-11T08:48:17.677Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796978894857-k23be",
+      "summary": "删除校园球员「__AVATAR_TEST__」"
+    },
+    {
+      "id": "audit-1796978897052-azkyb",
+      "timestamp": "2026-12-11T08:48:17.052Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "UPDATE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796978894857-k23be",
+      "summary": "更新校园球员「__AVATAR_TEST__」档案"
+    },
+    {
+      "id": "audit-1796978896307-sxo3b",
+      "timestamp": "2026-12-11T08:48:16.307Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "UPDATE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796978894857-k23be",
+      "summary": "更新校园球员「__AVATAR_TEST__」档案"
+    },
+    {
+      "id": "audit-1796978894857-tlkx6",
+      "timestamp": "2026-12-11T08:48:14.857Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796978894857-k23be",
+      "summary": "新增校园球员「__AVATAR_TEST__」"
+    },
+    {
+      "id": "audit-1796978390250-0yq98",
+      "timestamp": "2026-12-11T08:39:50.250Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796978390250-f3jxv",
+      "summary": "新增校园球员「123」"
+    },
+    {
+      "id": "audit-1796913374844-yly9r",
+      "timestamp": "2026-12-10T14:36:14.844Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusSchool",
+      "targetId": "cs-1796913370939-xb1c",
+      "summary": "删除合作学校「123」"
+    },
+    {
+      "id": "audit-1796913370939-en0d8",
+      "timestamp": "2026-12-10T14:36:10.939Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusSchool",
+      "targetId": "cs-1796913370939-xb1c",
+      "summary": "新增合作学校「123」"
+    },
+    {
+      "id": "audit-1796913142729-7qn9v",
+      "timestamp": "2026-12-10T14:32:22.729Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusSchool",
+      "targetId": "cs-1796912167215-ab60",
+      "summary": "删除合作学校「镇远县第一小学」"
+    },
+    {
+      "id": "audit-1796913139166-hqm2s",
+      "timestamp": "2026-12-10T14:32:19.166Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusTeam",
+      "targetId": "ct-1796910756115-roam",
+      "summary": "删除校队「二中男队」"
+    },
+    {
+      "id": "audit-1796913131261-dsmxp",
+      "timestamp": "2026-12-10T14:32:11.261Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796913125780-pqzq9",
+      "summary": "删除校园球员「123」"
+    },
+    {
+      "id": "audit-1796913125780-crmm5",
+      "timestamp": "2026-12-10T14:32:05.780Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796913125780-pqzq9",
+      "summary": "新增校园球员「123」"
+    },
     {
       "id": "audit-1796913032574-v9qwl",
       "timestamp": "2026-12-10T14:30:32.574Z",
@@ -383,5 +493,5 @@
       "summary": "新增合作学校「测试实验小学」"
     }
   ],
-  "updatedAt": "2026-12-10T14:30:32.574Z"
+  "updatedAt": "2026-12-11T08:48:17.677Z"
 }
