@@ -21,6 +21,7 @@ import type {
   CampusEvaluationStatsSnapshot,
   CampusSyncStatus,
 } from '../types';
+import { normalizeChineseIdCard, parseChineseIdCard } from '../utils/idCardParser';
 
 export interface CampusDatabase {
   schools: CampusSchool[];
@@ -1273,22 +1274,31 @@ export default async function campusHandler(req: any, res: any) {
           skippedCount++;
           return;
         }
-        const birthDate = validateString(raw.birthDate, 20);
+        const rawIdCard = normalizeChineseIdCard(validateString(raw.idCard, 25));
+        const studentId = validateString(raw.studentId, 40).replace(/\s+/g, '').toUpperCase();
+        const parsedId = parseChineseIdCard(rawIdCard);
+        const birthDate = validateString(raw.birthDate, 20) || parsedId.birthDate;
+        const resolvedGender: '男' | '女' =
+          raw.gender === '女' || raw.gender === '男' ? raw.gender : parsedId.gender || '男';
         const grade = validateString(raw.grade, 30);
         const className = validateString(raw.className, 30);
 
         const dupIdx = db.players.findIndex(
           (p) =>
             p.schoolId === schoolId &&
-            p.name === name &&
-            ((birthDate && p.birthDate === birthDate) || (!birthDate && grade && p.grade === grade && p.className === className))
+            ((rawIdCard && p.idCard === rawIdCard) ||
+              (studentId && p.studentId === studentId) ||
+              (p.name === name &&
+                ((birthDate && p.birthDate === birthDate) || (!birthDate && grade && p.grade === grade && p.className === className))))
         );
 
         if (dupIdx >= 0) {
           if (duplicatePolicy === 'overwrite') {
             db.players[dupIdx] = {
               ...db.players[dupIdx],
-              gender: raw.gender === '女' ? '女' : '男',
+              idCard: rawIdCard || db.players[dupIdx].idCard,
+              studentId: studentId || db.players[dupIdx].studentId,
+              gender: raw.gender === '女' || raw.gender === '男' ? raw.gender : parsedId.gender || db.players[dupIdx].gender,
               birthDate: birthDate || db.players[dupIdx].birthDate,
               grade: grade || db.players[dupIdx].grade,
               className: className || db.players[dupIdx].className,
@@ -1311,7 +1321,9 @@ export default async function campusHandler(req: any, res: any) {
           schoolId,
           teamId: teamId || undefined,
           name,
-          gender: raw.gender === '女' ? '女' : '男',
+          idCard: rawIdCard || undefined,
+          studentId: studentId || undefined,
+          gender: resolvedGender,
           birthDate,
           grade,
           className,
@@ -1442,14 +1454,22 @@ export default async function campusHandler(req: any, res: any) {
         }
         const name = validateString(b.name, 60);
         if (!name) return res.status(400).json({ error: '球员姓名不能为空' });
+        const normalizedIdCard = normalizeChineseIdCard(validateString(b.idCard, 25));
+        const normalizedStudentId = validateString(b.studentId, 40).replace(/\s+/g, '').toUpperCase();
+        const parsedId = parseChineseIdCard(normalizedIdCard);
+        const resolvedBirthDate = validateString(b.birthDate, 20) || parsedId.birthDate;
+        const resolvedGender: '男' | '女' =
+          b.gender === '女' || b.gender === '男' ? b.gender : parsedId.gender || '男';
         const newPlayer: CampusPlayer = {
           id: `cp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           schoolId,
           teamId: b.teamId || undefined,
           name,
           avatar: sanitizeAvatar(b.avatar),
-          gender: b.gender === '女' ? '女' : '男',
-          birthDate: validateString(b.birthDate, 20),
+          idCard: normalizedIdCard || undefined,
+          studentId: normalizedStudentId || undefined,
+          gender: resolvedGender,
+          birthDate: resolvedBirthDate,
           grade: validateString(b.grade, 30),
           className: validateString(b.className, 30),
           position: validateString(b.position, 40) || '位置待定',
@@ -1512,11 +1532,22 @@ export default async function campusHandler(req: any, res: any) {
         }
         const b = req.body || {};
         const linkChanged = b.linkedClubPlayerId !== existing.linkedClubPlayerId;
+        const normalizedPutIdCard =
+          b.idCard !== undefined ? normalizeChineseIdCard(validateString(b.idCard, 25)) : existing.idCard;
+        const normalizedPutStudentId =
+          b.studentId !== undefined ? validateString(b.studentId, 40).replace(/\s+/g, '').toUpperCase() : existing.studentId;
+        const parsedPutId = normalizedPutIdCard ? parseChineseIdCard(normalizedPutIdCard) : null;
         db.players[idx] = {
           ...existing,
           ...b,
           id: existing.id,
           schoolId: existing.schoolId,
+          idCard: normalizedPutIdCard || undefined,
+          studentId: normalizedPutStudentId || undefined,
+          birthDate:
+            b.birthDate !== undefined
+              ? validateString(b.birthDate, 20) || parsedPutId?.birthDate || ''
+              : existing.birthDate || parsedPutId?.birthDate || '',
           avatar: b.avatar !== undefined ? sanitizeAvatar(b.avatar) : existing.avatar,
           linkConfirmedBy: linkChanged && b.linkedClubPlayerId ? scope.user.name : existing.linkConfirmedBy,
           linkConfirmedAt: linkChanged && b.linkedClubPlayerId ? nowIso : existing.linkConfirmedAt,

@@ -1013,6 +1013,8 @@ export interface CampusPlayer {
   teamId?: string;
   name: string;
   avatar?: string;
+  idCard?: string;
+  studentId?: string;
   gender: '男' | '女';
   birthDate: string; // YYYY-MM-DD
   grade: string; // 年级

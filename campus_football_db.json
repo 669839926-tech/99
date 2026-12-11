@@ -86,6 +86,72 @@
   "charityActivities": [],
   "auditLogs": [
     {
+      "id": "audit-1796981659270-8uggy",
+      "timestamp": "2026-12-11T09:34:19.270Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796981657906-1csne",
+      "summary": "删除校园球员「__STUDENTID_TEST__」"
+    },
+    {
+      "id": "audit-1796981658558-5h7qy",
+      "timestamp": "2026-12-11T09:34:18.558Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "UPDATE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796981657906-1csne",
+      "summary": "更新校园球员「__STUDENTID_TEST__」档案"
+    },
+    {
+      "id": "audit-1796981657907-qlccv",
+      "timestamp": "2026-12-11T09:34:17.907Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796981657906-1csne",
+      "summary": "新增校园球员「__STUDENTID_TEST__」"
+    },
+    {
+      "id": "audit-1796981336366-35hqu",
+      "timestamp": "2026-12-11T09:28:56.367Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "DELETE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796981335039-wkxya",
+      "summary": "删除校园球员「__IDCARD_TEST__」"
+    },
+    {
+      "id": "audit-1796981335696-ae21r",
+      "timestamp": "2026-12-11T09:28:55.696Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "UPDATE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796981335039-wkxya",
+      "summary": "更新校园球员「__IDCARD_TEST__」档案"
+    },
+    {
+      "id": "audit-1796981335039-8iq9z",
+      "timestamp": "2026-12-11T09:28:55.039Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusPlayer",
+      "targetId": "cp-1796981335039-wkxya",
+      "summary": "新增校园球员「__IDCARD_TEST__」"
+    },
+    {
       "id": "audit-1796978897677-2clw5",
       "timestamp": "2026-12-11T08:48:17.677Z",
       "userId": "u1",
@@ -493,5 +559,5 @@
       "summary": "新增合作学校「测试实验小学」"
     }
   ],
-  "updatedAt": "2026-12-11T08:48:17.677Z"
+  "updatedAt": "2026-12-11T09:34:19.270Z"
 }

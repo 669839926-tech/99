@@ -19,6 +19,7 @@ import {
   ArrowDown,
   RotateCcw,
   Camera,
+  CreditCard,
 } from 'lucide-react';
 import {
   CampusSchool,
@@ -37,6 +38,7 @@ import {
   exportCampusPlayersAuthorized,
 } from '../../services/campusService';
 import { compressImageFile } from '../../utils/imageCompression';
+import { formatBirthYearMonth, parseChineseIdCard } from '../../utils/idCardParser';
 import { CampusPlayerAvatar } from './CampusPlayerAvatar';
 
 interface CampusPlayersManagerProps {
@@ -58,6 +60,8 @@ const PLAYER_STATUSES: CampusPlayerStatus[] = ['在训', '伤停', '休学/请�
 
 const SYSTEM_FIELDS: { key: string; label: string; required?: boolean; aliases: string[] }[] = [
   { key: 'name', label: '姓名', required: true, aliases: ['姓名', '球员姓名', 'name', '学生姓名'] },
+  { key: 'idCard', label: '身份证号', aliases: ['身份证号', '身份证', '身份证号码', '证件号码', 'idCard', 'id_card'] },
+  { key: 'studentId', label: '学籍号码', aliases: ['学籍号码', '学籍号', '学籍', 'studentId', 'student_id'] },
   { key: 'gender', label: '性别', aliases: ['性别', 'gender', '男/女'] },
   { key: 'birthDate', label: '出生日期', aliases: ['出生日期', '生日', 'birthDate', '出生年月'] },
   { key: 'grade', label: '年级', aliases: ['年级', 'grade'] },
@@ -242,6 +246,8 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
           `${p.grade || ''}${p.className || ''}`.toLowerCase().includes(q) ||
           (p.position || '').toLowerCase().includes(q) ||
           (p.secondaryPosition || '').toLowerCase().includes(q) ||
+          (p.idCard || '').toLowerCase().includes(q) ||
+          (p.studentId || '').toLowerCase().includes(q) ||
           String(p.jerseyNumber || '').toLowerCase().includes(q);
         if (!match) return false;
       }
@@ -368,6 +374,8 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
       teamId: teamFilter !== 'all' && teamFilter !== 'unassigned' ? teamFilter : '',
       name: '',
       avatar: '',
+      idCard: '',
+      studentId: '',
       gender: '男',
       birthDate: '',
       grade: '',
@@ -404,10 +412,26 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
     setDraft({
       ...cloned,
       avatar: cloned.avatar || '',
+      idCard: cloned.idCard || '',
+      studentId: cloned.studentId || '',
       position: cloned.position || Position.TBD,
       secondaryPosition: cloned.secondaryPosition || Position.TBD,
     });
     setIsModalOpen(true);
+  };
+
+  const handleIdCardChange = (rawVal: string) => {
+    const parsed = parseChineseIdCard(rawVal);
+    setDraft((prev) => ({
+      ...prev,
+      idCard: parsed.normalized,
+      ...(parsed.status === 'valid'
+        ? {
+            birthDate: parsed.birthDate,
+            gender: parsed.gender || prev.gender,
+          }
+        : {}),
+    }));
   };
 
   const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -486,6 +510,8 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
     const sample = [
       {
         姓名: '张小宇',
+        身份证号: '52262520160512001X',
+        学籍号码: 'G52262520160512001X',
         性别: '男',
         出生日期: '2016-05-12',
         年级: '三年级',
@@ -545,24 +571,32 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
         return col ? String(row[col] ?? '').trim() : '';
       };
       const name = getVal('name');
-      const birthDate = getVal('birthDate');
+      const parsedId = parseChineseIdCard(getVal('idCard'));
+      const idCard = parsedId.normalized;
+      const studentId = getVal('studentId').replace(/\s+/g, '').toUpperCase();
+      const birthDate = getVal('birthDate') || parsedId.birthDate;
       const grade = getVal('grade');
       const className = getVal('className');
-      const gender = getVal('gender') === '女' ? '女' : '男';
+      const rawGender = getVal('gender');
+      const gender: '男' | '女' = rawGender === '女' ? '女' : rawGender === '男' ? '男' : parsedId.gender || '男';
 
       const existsInDb = players.some(
         (p) =>
           p.schoolId === importSchoolId &&
-          p.name === name &&
-          ((birthDate && p.birthDate === birthDate) || (!birthDate && grade && p.grade === grade && p.className === className))
+          ((idCard && p.idCard === idCard) ||
+            (studentId && p.studentId === studentId) ||
+            (p.name === name &&
+              ((birthDate && p.birthDate === birthDate) || (!birthDate && grade && p.grade === grade && p.className === className))))
       );
-      const fileKey = `${name}::${birthDate || `${grade}-${className}`}`;
+      const fileKey = idCard ? `id::${idCard}` : studentId ? `sid::${studentId}` : `${name}::${birthDate || `${grade}-${className}`}`;
       const isFileDup = Boolean(name) && seenInFile.has(fileKey);
       if (name) seenInFile.add(fileKey);
 
       return {
         rowNum: idx + 2,
         name,
+        idCard,
+        studentId,
         gender,
         birthDate,
         grade,
@@ -574,7 +608,7 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
         joinDate: getVal('joinDate'),
         characteristics: getVal('characteristics'),
         isDuplicate: existsInDb || isFileDup,
-        duplicateReason: existsInDb ? '系统已有同名档案' : isFileDup ? '表格内重复行' : '',
+        duplicateReason: existsInDb ? '系统已有档案' : isFileDup ? '表格内重复行' : '',
       };
     });
   }, [rawRows, columnMapping, players, importSchoolId]);
@@ -641,6 +675,8 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
         学校: schools.find((s) => s.id === p.schoolId)?.name || '',
         校队: teams.find((t) => t.id === p.teamId)?.name || '未分队',
         姓名: p.name,
+        身份证号: p.idCard || '',
+        学籍号码: p.studentId || '',
         性别: p.gender,
         出生日期: p.birthDate,
         年级: p.grade,
@@ -1220,8 +1256,8 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <div>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                <div className="md:col-span-3">
                   <label className="block font-bold text-gray-700 mb-1">姓名 *</label>
                   <input
                     required
@@ -1230,6 +1266,60 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
                     className="w-full border border-gray-200 rounded-lg px-2.5 py-2"
                   />
                 </div>
+                <div className="md:col-span-6">
+                  <label className="font-bold text-gray-700 mb-1 flex items-center gap-1">
+                    <CreditCard className="w-3.5 h-3.5 text-gray-500" />
+                    <span>身份证号码</span>
+                    <span className="text-[10px] font-normal text-gray-400">（自动识别出生年月与性别）</span>
+                  </label>
+                  <input
+                    value={draft.idCard || ''}
+                    maxLength={18}
+                    onChange={(e) => handleIdCardChange(e.target.value)}
+                    placeholder="输入18位身份证号码，自动识别出生年月"
+                    className="w-full border border-gray-200 rounded-lg px-2.5 py-2 font-mono tracking-wide focus:border-bvb-black outline-none"
+                  />
+                  {(() => {
+                    const parsed = parseChineseIdCard(draft.idCard);
+                    if (parsed.status === 'valid') {
+                      return (
+                        <div className="mt-1 text-[11px] text-emerald-700 font-semibold flex flex-wrap items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            已识别出生年月：{parsed.birthYearMonth}（{parsed.birthDate}）· 性别：{parsed.gender} · {parsed.age}岁
+                          </span>
+                        </div>
+                      );
+                    }
+                    if (parsed.status === 'incomplete') {
+                      return (
+                        <div className="mt-1 text-[11px] text-gray-400">
+                          已输入 {parsed.normalized.length}/18 位，输满18位自动识别出生年月
+                        </div>
+                      );
+                    }
+                    if (parsed.status === 'invalid_date' || parsed.status === 'invalid_format') {
+                      return (
+                        <div className="mt-1 text-[11px] text-amber-600 font-medium">
+                          身份证格式或出生日期段有误，请核对号码（也可手动修改下方出生日期）
+                        </div>
+                      );
+                    }
+                    return null;
+                  })()}
+                </div>
+                <div className="md:col-span-3">
+                  <label className="block font-bold text-gray-700 mb-1">入队时间</label>
+                  <input
+                    type="date"
+                    value={draft.joinDate || ''}
+                    onChange={(e) => setDraft((p) => ({ ...p, joinDate: e.target.value }))}
+                    className="w-full border border-gray-200 rounded-lg px-2.5 py-2"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <div>
                   <label className="block font-bold text-gray-700 mb-1">性别</label>
                   <select
@@ -1249,19 +1339,12 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
                     onChange={(e) => setDraft((p) => ({ ...p, birthDate: e.target.value }))}
                     className="w-full border border-gray-200 rounded-lg px-2.5 py-2"
                   />
+                  {draft.birthDate && formatBirthYearMonth(draft.birthDate) && (
+                    <div className="mt-1 text-[11px] text-gray-500 font-medium">
+                      出生年月：{formatBirthYearMonth(draft.birthDate)}
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <label className="block font-bold text-gray-700 mb-1">入队时间</label>
-                  <input
-                    type="date"
-                    value={draft.joinDate || ''}
-                    onChange={(e) => setDraft((p) => ({ ...p, joinDate: e.target.value }))}
-                    className="w-full border border-gray-200 rounded-lg px-2.5 py-2"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <div>
                   <label className="block font-bold text-gray-700 mb-1">年级</label>
                   <input
@@ -1278,6 +1361,21 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
                     onChange={(e) => setDraft((p) => ({ ...p, className: e.target.value }))}
                     placeholder="如 2班"
                     className="w-full border border-gray-200 rounded-lg px-2.5 py-2"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div className="col-span-2">
+                  <label className="block font-bold text-gray-700 mb-1">学籍号码</label>
+                  <input
+                    value={draft.studentId || ''}
+                    maxLength={40}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, studentId: e.target.value.replace(/\s+/g, '').toUpperCase() }))
+                    }
+                    placeholder="如全国学籍号 G+身份证号"
+                    className="w-full border border-gray-200 rounded-lg px-2.5 py-2 font-mono tracking-wide focus:border-bvb-black outline-none"
                   />
                 </div>
                 <div>
@@ -1601,6 +1699,8 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
                           <tr className="bg-gray-50 border-b border-gray-200 text-gray-500">
                             <th className="py-2 px-3">行号</th>
                             <th className="py-2 px-3">姓名</th>
+                            <th className="py-2 px-3">身份证号</th>
+                            <th className="py-2 px-3">学籍号码</th>
                             <th className="py-2 px-3">性别</th>
                             <th className="py-2 px-3">出生日期</th>
                             <th className="py-2 px-3">年级班级</th>
@@ -1613,6 +1713,8 @@ export const CampusPlayersManager: React.FC<CampusPlayersManagerProps> = ({
                             <tr key={r.rowNum} className={r.isDuplicate ? 'bg-amber-50/50' : ''}>
                               <td className="py-2 px-3 font-mono text-gray-400">{r.rowNum}</td>
                               <td className="py-2 px-3 font-bold text-gray-900">{r.name || <span className="text-red-500">空</span>}</td>
+                              <td className="py-2 px-3 font-mono text-gray-600">{r.idCard || '-'}</td>
+                              <td className="py-2 px-3 font-mono text-gray-600">{r.studentId || '-'}</td>
                               <td className="py-2 px-3">{r.gender}</td>
                               <td className="py-2 px-3 font-mono">{r.birthDate || '-'}</td>
                               <td className="py-2 px-3">{r.grade}{r.className}</td>
