@@ -69,9 +69,20 @@ const requestJson = async <T>(
 
   emitSyncHeaders(res);
 
-  const payload = await res.json().catch(() => ({}));
+  const rawText = await res.text().catch(() => '');
+  let payload: any = {};
+  if (rawText) {
+    try {
+      payload = JSON.parse(rawText);
+    } catch {
+      payload = {};
+    }
+  }
   if (!res.ok) {
-    throw new Error(payload?.error || payload?.message || `请求失败 (${res.status})`);
+    const msg = payload?.error || payload?.message || `请求失败 (${res.status})`;
+    const err = new Error(msg) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
   }
   return payload as T;
 };

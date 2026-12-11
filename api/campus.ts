@@ -21,7 +21,6 @@ import type {
   CampusEvaluationStatsSnapshot,
   CampusSyncStatus,
 } from '../types';
-import { normalizeChineseIdCard, parseChineseIdCard } from '../utils/idCardParser';
 
 export interface CampusDatabase {
   schools: CampusSchool[];
@@ -43,9 +42,15 @@ const TMP_CAMPUS_DB_PATH = path.join('/tmp', 'campus_football_db.json');
 const LOCAL_CLUB_DB_PATH = path.join(process.cwd(), 'football_manager_db.json');
 const TMP_CLUB_DB_PATH = path.join('/tmp', 'football_manager_db.json');
 
-// Session signing secret: reads env if configured, otherwise generates secure ephemeral key in memory
+// Session signing secret: reads env if configured, otherwise derives stable fallback when blob token is present
 const IN_MEMORY_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
-const getSessionSecret = () => process.env.CAMPUS_SESSION_SECRET || IN_MEMORY_SESSION_SECRET;
+const getSessionSecret = () => {
+  if (process.env.CAMPUS_SESSION_SECRET) return process.env.CAMPUS_SESSION_SECRET;
+  if (process.env.BLOB_READ_WRITE_TOKEN) {
+    return crypto.createHash('sha256').update(`campus-session:${process.env.BLOB_READ_WRITE_TOKEN}`).digest('hex');
+  }
+  return IN_MEMORY_SESSION_SECRET;
+};
 
 const emptyCampusDB = (): CampusDatabase => ({
   schools: [],
@@ -872,8 +877,52 @@ const sanitizeAvatar = (v: any): string | undefined => {
   return undefined;
 };
 
+const normalizeChineseIdCard = (raw?: string): string => {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/\s+/g, '').toUpperCase().slice(0, 18);
+};
+
+const isValidCalendarDate = (year: number, month: number, day: number): boolean => {
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const d = new Date(year, month - 1, day);
+  return d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day;
+};
+
+const parseChineseIdCard = (raw?: string): { normalized: string; birthDate: string; gender?: '男' | '女' } => {
+  const normalized = normalizeChineseIdCard(raw);
+  if (!normalized) return { normalized: '', birthDate: '' };
+  if (/^\d{17}[\dX]$/.test(normalized)) {
+    const year = parseInt(normalized.slice(6, 10), 10);
+    const month = parseInt(normalized.slice(10, 12), 10);
+    const day = parseInt(normalized.slice(12, 14), 10);
+    if (!isValidCalendarDate(year, month, day)) return { normalized, birthDate: '' };
+    const birthDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const genderDigit = parseInt(normalized.charAt(16), 10);
+    return { normalized, birthDate, gender: genderDigit % 2 === 1 ? '男' : '女' };
+  }
+  if (/^\d{15}$/.test(normalized)) {
+    const year = 1900 + parseInt(normalized.slice(6, 8), 10);
+    const month = parseInt(normalized.slice(8, 10), 10);
+    const day = parseInt(normalized.slice(10, 12), 10);
+    if (!isValidCalendarDate(year, month, day)) return { normalized, birthDate: '' };
+    const birthDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const genderDigit = parseInt(normalized.charAt(14), 10);
+    return { normalized, birthDate, gender: genderDigit % 2 === 1 ? '男' : '女' };
+  }
+  return { normalized, birthDate: '' };
+};
+
 export default async function campusHandler(req: any, res: any) {
   try {
+    if (typeof req.body === 'string') {
+      try {
+        req.body = req.body.trim() ? JSON.parse(req.body) : {};
+      } catch {
+        req.body = {};
+      }
+    }
     const urlPath = (req.path || req.url || '').split('?')[0];
     const subRoute = urlPath.replace(/^\/api\/campus\/?/, '').replace(/^\/+/, '');
     const actionQuery = req.query?.resource ? String(req.query.resource) : subRoute;

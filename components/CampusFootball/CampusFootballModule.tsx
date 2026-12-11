@@ -110,7 +110,19 @@ export const CampusFootballModule: React.FC<CampusFootballModuleProps> = ({
         activeToken = authRes.token;
         onTokenAcquired(activeToken);
       }
-      const payload = await fetchCampusBootstrap(activeToken);
+      let payload: CampusBootstrapResponse;
+      try {
+        payload = await fetchCampusBootstrap(activeToken);
+      } catch (bootErr: any) {
+        if (bootErr?.status === 401 && currentUser.username && currentUser.password) {
+          const authRes = await authenticateCampusUser(currentUser.username, currentUser.password);
+          activeToken = authRes.token;
+          onTokenAcquired(activeToken);
+          payload = await fetchCampusBootstrap(activeToken);
+        } else {
+          throw bootErr;
+        }
+      }
       setData(payload);
       if (payload.syncStatus) {
         setSyncStatus(payload.syncStatus);
