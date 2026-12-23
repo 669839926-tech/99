@@ -10,6 +10,7 @@ import {
   GameFormat,
   Team,
   User,
+  Position,
   CampusSchool,
   CampusTeam,
   CampusPlayer,
@@ -34,6 +35,8 @@ import {
   Minimize2,
   RefreshCw,
   ChevronLeft,
+  PanelRightClose,
+  PanelRightOpen,
 } from 'lucide-react';
 import { FORMATIONS } from '../tacticsConstants';
 import {
@@ -95,6 +98,81 @@ const normalizeFoot = (foot?: string): string => {
   return cleaned.endsWith('脚') ? cleaned : `${cleaned}脚`;
 };
 
+const POSITION_SORT_RANK: Record<string, { rank: number; group: string }> = {
+  [Position.GK_ATT]: { rank: 10, group: '守门员' },
+  [Position.GK_DEF]: { rank: 11, group: '守门员' },
+  守门员: { rank: 12, group: '守门员' },
+  门将: { rank: 12, group: '守门员' },
+  GK: { rank: 12, group: '守门员' },
+  [Position.CB]: { rank: 20, group: '后卫' },
+  CB: { rank: 20, group: '后卫' },
+  [Position.LB]: { rank: 21, group: '后卫' },
+  LB: { rank: 21, group: '后卫' },
+  [Position.RB]: { rank: 22, group: '后卫' },
+  RB: { rank: 22, group: '后卫' },
+  [Position.LWB]: { rank: 23, group: '后卫' },
+  LWB: { rank: 23, group: '后卫' },
+  [Position.RWB]: { rank: 24, group: '后卫' },
+  RWB: { rank: 24, group: '后卫' },
+  后卫: { rank: 25, group: '后卫' },
+  边后卫: { rank: 25, group: '后卫' },
+  DF: { rank: 25, group: '后卫' },
+  [Position.CDM]: { rank: 30, group: '中场' },
+  后腰: { rank: 30, group: '中场' },
+  CDM: { rank: 30, group: '中场' },
+  [Position.CM]: { rank: 31, group: '中场' },
+  中前卫: { rank: 31, group: '中场' },
+  CM: { rank: 31, group: '中场' },
+  [Position.CAM]: { rank: 32, group: '中场' },
+  前腰: { rank: 32, group: '中场' },
+  CAM: { rank: 32, group: '中场' },
+  左前卫: { rank: 33, group: '中场' },
+  LM: { rank: 33, group: '中场' },
+  右前卫: { rank: 34, group: '中场' },
+  RM: { rank: 34, group: '中场' },
+  中场: { rank: 35, group: '中场' },
+  边前卫: { rank: 35, group: '中场' },
+  MF: { rank: 35, group: '中场' },
+  [Position.F9]: { rank: 40, group: '前锋' },
+  F9: { rank: 40, group: '前锋' },
+  [Position.ST]: { rank: 41, group: '前锋' },
+  ST: { rank: 41, group: '前锋' },
+  [Position.LW]: { rank: 42, group: '前锋' },
+  LW: { rank: 42, group: '前锋' },
+  [Position.RW]: { rank: 43, group: '前锋' },
+  RW: { rank: 43, group: '前锋' },
+  前锋: { rank: 44, group: '前锋' },
+  边锋: { rank: 44, group: '前锋' },
+  FW: { rank: 44, group: '前锋' },
+  [Position.TBD]: { rank: 99, group: '其他 / 待定' },
+  位置待定: { rank: 99, group: '其他 / 待定' },
+  待定: { rank: 99, group: '其他 / 待定' },
+};
+
+const getPositionSortMeta = (pos?: string): { rank: number; group: string } => {
+  const raw = (pos || '').trim();
+  if (!raw) return { rank: 99, group: '其他 / 待定' };
+  const exact = POSITION_SORT_RANK[raw] || POSITION_SORT_RANK[raw.toUpperCase()];
+  if (exact) return exact;
+  if (raw.includes('门')) return { rank: 13, group: '守门员' };
+  if (raw.includes('卫') || raw.includes('后')) return { rank: 26, group: '后卫' };
+  if (raw.includes('中') || raw.includes('腰')) return { rank: 36, group: '中场' };
+  if (raw.includes('锋') || raw.includes('前') || raw.includes('9号')) return { rank: 45, group: '前锋' };
+  return { rank: 90, group: '其他 / 待定' };
+};
+
+const compareRosterPlayers = (a: BoardRosterPlayer, b: BoardRosterPlayer): number => {
+  const metaA = getPositionSortMeta(a.position);
+  const metaB = getPositionSortMeta(b.position);
+  if (metaA.rank !== metaB.rank) return metaA.rank - metaB.rank;
+  const posCmp = (a.position || '').localeCompare(b.position || '', 'zh-CN');
+  if (posCmp !== 0) return posCmp;
+  const numA = a.numericNumber !== undefined && a.numericNumber > 0 ? a.numericNumber : Number.POSITIVE_INFINITY;
+  const numB = b.numericNumber !== undefined && b.numericNumber > 0 ? b.numericNumber : Number.POSITIVE_INFINITY;
+  if (numA !== numB) return numA - numB;
+  return a.name.localeCompare(b.name, 'zh-CN');
+};
+
 const normalizeInitialPlayers = (data?: TacticsBoardData): TacticsPlayer[] => {
   const list = data?.players || [];
   if (!list.length) return [];
@@ -151,6 +229,7 @@ const TacticsBoard: React.FC<TacticsBoardProps> = ({
   const [title, setTitle] = useState(initialData?.formation ? `${initialData.formation} 战术` : '新建战术');
   const [selectedTeamKey, setSelectedTeamKey] = useState<string>(teams[0]?.id ? `club:${teams[0].id}` : '');
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [hintMessage, setHintMessage] = useState<string | null>(null);
   const [pendingText, setPendingText] = useState<{ x: number; y: number; value: string } | null>(null);
@@ -204,15 +283,15 @@ const TacticsBoard: React.FC<TacticsBoardProps> = ({
     const observer = new ResizeObserver(updateSize);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [isFullscreen]);
+  }, [isFullscreen, sidebarOpen]);
 
   const displayScale = useMemo(() => {
     const padX = 12;
-    const padY = 10;
+    const padY = 8;
     const availW = Math.max(120, containerSize.width - padX);
     const availH = Math.max(180, containerSize.height - padY);
     const fitScale = Math.min(availW / TACTICS_PITCH_WIDTH, availH / TACTICS_PITCH_HEIGHT);
-    return Math.max(0.25, Math.min(1.6, fitScale));
+    return Math.max(0.25, Math.min(1.8, fitScale));
   }, [containerSize.height, containerSize.width]);
 
   const stageDisplayW = Math.round(TACTICS_PITCH_WIDTH * displayScale);
@@ -476,8 +555,8 @@ const TacticsBoard: React.FC<TacticsBoardProps> = ({
   };
 
   const handlePlayerDrop = (e: any, tacticsPlayerId: string) => {
-    const clampedX = Math.max(22, Math.min(TACTICS_PITCH_WIDTH - 22, e.target.x()));
-    const clampedY = Math.max(22, Math.min(TACTICS_PITCH_HEIGHT - 22, e.target.y()));
+    const clampedX = Math.max(28, Math.min(TACTICS_PITCH_WIDTH - 28, e.target.x()));
+    const clampedY = Math.max(28, Math.min(TACTICS_PITCH_HEIGHT - 52, e.target.y()));
     setTacticsPlayers((prev) =>
       prev.map((p) => (p.id === tacticsPlayerId ? { ...p, x: clampedX, y: clampedY } : p))
     );
@@ -553,21 +632,42 @@ const TacticsBoard: React.FC<TacticsBoardProps> = ({
   );
 
   const unassignedPlayers = useMemo(
-    () => teamPlayers.filter((p) => !assignedPlayerIds.includes(p.id)),
+    () =>
+      teamPlayers
+        .filter((p) => !assignedPlayerIds.includes(p.id))
+        .slice()
+        .sort(compareRosterPlayers),
     [assignedPlayerIds, teamPlayers]
   );
+
+  // Group sorted players by exact position label so identical positions appear together in order
+  const groupedUnassignedPlayers = useMemo(() => {
+    const groups: { key: string; label: string; players: BoardRosterPlayer[] }[] = [];
+    const groupMap = new Map<string, { key: string; label: string; players: BoardRosterPlayer[] }>();
+    unassignedPlayers.forEach((p) => {
+      const label = (p.position || '位置待定').trim() || '位置待定';
+      let bucket = groupMap.get(label);
+      if (!bucket) {
+        bucket = { key: label, label, players: [] };
+        groupMap.set(label, bucket);
+        groups.push(bucket);
+      }
+      bucket.players.push(p);
+    });
+    return groups;
+  }, [unassignedPlayers]);
 
   const isViewingCampusTeam =
     effectiveTeamKey.startsWith('campus:') || effectiveTeamKey.startsWith('campus-school:');
 
   return (
     <div
-      className={`flex flex-col flex-1 h-full min-h-[600px] bg-gray-100 overflow-hidden rounded-2xl shadow-xl border border-gray-200 transition-all duration-300 ${
-        isFullscreen ? 'fixed inset-0 z-[9999] rounded-none min-h-0' : 'relative'
+      className={`fixed inset-0 flex flex-col bg-gray-100 overflow-hidden transition-all duration-200 ${
+        isFullscreen ? 'z-[9999]' : 'z-40'
       }`}
     >
       {/* Header & Main Toolbar */}
-      <div className="bg-bvb-black px-3 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 shadow-lg">
+      <div className="bg-bvb-black px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0 shadow-lg">
         <div className="flex items-center gap-2.5 min-w-0">
           {onBack && !isFullscreen && (
             <button
@@ -595,6 +695,19 @@ const TacticsBoard: React.FC<TacticsBoardProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen((v) => !v)}
+            className="hidden lg:flex items-center gap-1 px-2.5 py-1.5 bg-gray-800 text-white rounded-lg hover:bg-gray-700 transition-all text-xs font-bold"
+            title={sidebarOpen ? '收起名单以放大球场' : '展开名单'}
+          >
+            {sidebarOpen ? (
+              <PanelRightClose className="w-3.5 h-3.5 text-bvb-yellow" />
+            ) : (
+              <PanelRightOpen className="w-3.5 h-3.5 text-bvb-yellow" />
+            )}
+            <span>{sidebarOpen ? '收起名单' : '展开名单'}</span>
+          </button>
           <button
             onClick={() => setIsFullscreen(!isFullscreen)}
             className="flex items-center gap-1 px-2.5 py-1.5 bg-gray-800 text-white rounded-lg hover:bg-gray-700 transition-all text-xs font-bold"
@@ -922,11 +1035,12 @@ const TacticsBoard: React.FC<TacticsBoardProps> = ({
                 {tacticsPlayers.map((p) => {
                   const isAssigned = Boolean(p.playerId);
                   const isSelected = selectedTacticsPlayerId === p.id;
+                  const tokenRadius = 24;
                   const tokenFill = isAssigned
                     ? '#FDE100'
                     : isLightPitch
-                      ? 'rgba(17, 24, 39, 0.08)'
-                      : 'rgba(255, 255, 255, 0.16)';
+                      ? 'rgba(17, 24, 39, 0.1)'
+                      : 'rgba(255, 255, 255, 0.18)';
                   const tokenStroke = isSelected
                     ? isLightPitch
                       ? '#2563EB'
@@ -945,6 +1059,8 @@ const TacticsBoard: React.FC<TacticsBoardProps> = ({
                     p.number !== undefined && p.number !== null
                       ? String(p.number)
                       : p.positionLabel || p.label || '';
+                  const nameLabel = p.name || '';
+                  const nameWidth = Math.max(66, nameLabel.length * 16 + 16);
 
                   return (
                     <Group
@@ -957,44 +1073,51 @@ const TacticsBoard: React.FC<TacticsBoardProps> = ({
                       onTap={() => setSelectedTacticsPlayerId(p.id)}
                     >
                       <Circle
-                        radius={20}
+                        radius={tokenRadius}
                         fill={tokenFill}
                         stroke={tokenStroke}
-                        strokeWidth={isSelected ? 4 : 2}
+                        strokeWidth={isSelected ? 4 : 2.5}
                         shadowBlur={isSelected ? 14 : isAssigned ? 6 : 0}
                         shadowColor={isSelected ? (isLightPitch ? '#2563EB' : '#FDE100') : 'black'}
                         shadowOpacity={0.55}
                       />
                       <Text
                         text={tokenDisplayText}
-                        fontSize={12}
+                        fontSize={isAssigned ? 16 : 13}
                         fontStyle="bold"
                         fill={tokenTextColor}
                         align="center"
                         verticalAlign="middle"
-                        width={40}
-                        height={40}
-                        offsetX={20}
-                        offsetY={20}
+                        width={tokenRadius * 2}
+                        height={tokenRadius * 2}
+                        offsetX={tokenRadius}
+                        offsetY={tokenRadius}
                       />
-                      {p.name && (
-                        <Group y={24}>
+                      {nameLabel && (
+                        <Group y={tokenRadius + 3}>
                           <Rect
-                            x={-30}
-                            width={60}
-                            height={15}
-                            fill={isLightPitch ? 'rgba(17,24,39,0.88)' : 'rgba(0,0,0,0.75)'}
-                            cornerRadius={4}
+                            x={-nameWidth / 2}
+                            width={nameWidth}
+                            height={22}
+                            fill={isLightPitch ? 'rgba(17,24,39,0.92)' : 'rgba(0,0,0,0.88)'}
+                            stroke={isSelected ? '#2563EB' : isLightPitch ? '#FFFFFF' : '#FDE100'}
+                            strokeWidth={isSelected ? 1.5 : 1}
+                            cornerRadius={6}
+                            shadowBlur={4}
+                            shadowColor="black"
+                            shadowOpacity={0.35}
                           />
                           <Text
-                            text={p.name}
-                            fontSize={10}
+                            text={nameLabel}
+                            fontSize={13}
                             fontStyle="bold"
                             fill="#FFFFFF"
                             align="center"
-                            width={60}
-                            offsetX={30}
-                            y={2.5}
+                            verticalAlign="middle"
+                            width={nameWidth}
+                            height={22}
+                            offsetX={nameWidth / 2}
+                            y={0.5}
                           />
                         </Group>
                       )}
@@ -1045,7 +1168,8 @@ const TacticsBoard: React.FC<TacticsBoardProps> = ({
         </div>
 
         {/* Right Player List Sidebar — Compact side-by-side lists on desktop */}
-        <div className="w-full lg:w-[460px] xl:w-[540px] bg-white border-t lg:border-t-0 lg:border-l flex flex-col shrink-0 shadow-xl z-10 min-h-0 max-h-[50vh] lg:max-h-none">
+        {sidebarOpen && (
+        <div className="w-full lg:w-[440px] xl:w-[510px] bg-white border-t lg:border-t-0 lg:border-l flex flex-col shrink-0 shadow-xl z-10 min-h-0 max-h-[48vh] lg:max-h-none">
           <div className="px-3 py-2 border-b bg-gray-50 space-y-1.5 shrink-0">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1147,63 +1271,71 @@ const TacticsBoard: React.FC<TacticsBoardProps> = ({
                     {teamPlayers.length === 0 ? '该球队暂无在训球员' : '所有球员已分配'}
                   </div>
                 ) : (
-                  unassignedPlayers.map((p) => {
-                    const metaParts = [p.position, p.ageOrGrade, p.preferredFoot].filter(Boolean);
-                    return (
-                      <div
-                        key={p.id}
-                        className={`px-2 py-1.5 border rounded-lg flex items-center gap-2 bg-white transition-all cursor-pointer ${
-                          selectedTacticsPlayerId
-                            ? 'border-blue-200 hover:border-blue-500 hover:bg-blue-50/60 shadow-sm'
-                            : 'border-gray-100 hover:border-gray-300 hover:bg-gray-50'
-                        }`}
-                        onClick={() => {
-                          if (selectedTacticsPlayerId) {
-                            assignPlayer(selectedTacticsPlayerId, p.id);
-                          } else {
-                            showTempHint('请先点击球场上的位置圆圈，再选择球员进行配置。');
-                          }
-                        }}
-                      >
-                        <div className="relative shrink-0">
-                          {p.source === 'campus' || !p.avatar ? (
-                            <CampusPlayerAvatar
-                              avatar={p.avatar}
-                              name={p.name}
-                              gender={p.gender}
-                              sizeClass="w-7 h-7"
-                              textClass="text-[10px]"
-                              className="border border-gray-200"
-                            />
-                          ) : (
-                            <img
-                              src={p.avatar}
-                              alt={p.name}
-                              className="w-7 h-7 rounded-full object-cover border border-gray-200"
-                            />
-                          )}
-                        </div>
-                        <span className="text-[10px] font-black text-bvb-yellow bg-bvb-black px-1.5 py-0.5 rounded min-w-[26px] text-center shrink-0 tabular-nums">
-                          #{p.displayNumber}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1 min-w-0">
-                            <span className="text-xs font-black text-gray-800 truncate">{p.name}</span>
-                            {p.source === 'campus' && (
-                              <span className="text-[8px] text-emerald-700 bg-emerald-50 px-1 py-0.5 rounded font-black shrink-0 leading-none">
-                                校队
-                              </span>
-                            )}
-                          </div>
-                          {metaParts.length > 0 && (
-                            <p className="text-[9px] text-gray-400 font-medium truncate leading-tight">
-                              {metaParts.join(' · ')}
-                            </p>
-                          )}
-                        </div>
+                  groupedUnassignedPlayers.map((group) => (
+                    <div key={group.key} className="space-y-1 pb-1.5 last:pb-0">
+                      <div className="sticky top-0 z-10 flex items-center justify-between px-2 py-0.5 rounded bg-gray-100/95 backdrop-blur-sm border border-gray-200/70">
+                        <span className="text-[10px] font-black text-gray-700">{group.label}</span>
+                        <span className="text-[9px] font-bold text-gray-400">{group.players.length}人</span>
                       </div>
-                    );
-                  })
+                      {group.players.map((p) => {
+                        const metaParts = [p.ageOrGrade, p.preferredFoot].filter(Boolean);
+                        return (
+                          <div
+                            key={p.id}
+                            className={`px-2 py-1.5 border rounded-lg flex items-center gap-2 bg-white transition-all cursor-pointer ${
+                              selectedTacticsPlayerId
+                                ? 'border-blue-200 hover:border-blue-500 hover:bg-blue-50/60 shadow-sm'
+                                : 'border-gray-100 hover:border-gray-300 hover:bg-gray-50'
+                            }`}
+                            onClick={() => {
+                              if (selectedTacticsPlayerId) {
+                                assignPlayer(selectedTacticsPlayerId, p.id);
+                              } else {
+                                showTempHint('请先点击球场上的位置圆圈，再选择球员进行配置。');
+                              }
+                            }}
+                          >
+                            <div className="relative shrink-0">
+                              {p.source === 'campus' || !p.avatar ? (
+                                <CampusPlayerAvatar
+                                  avatar={p.avatar}
+                                  name={p.name}
+                                  gender={p.gender}
+                                  sizeClass="w-7 h-7"
+                                  textClass="text-[10px]"
+                                  className="border border-gray-200"
+                                />
+                              ) : (
+                                <img
+                                  src={p.avatar}
+                                  alt={p.name}
+                                  className="w-7 h-7 rounded-full object-cover border border-gray-200"
+                                />
+                              )}
+                            </div>
+                            <span className="text-[10px] font-black text-bvb-yellow bg-bvb-black px-1.5 py-0.5 rounded min-w-[28px] text-center shrink-0 tabular-nums">
+                              #{p.displayNumber}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1 min-w-0">
+                                <span className="text-xs font-black text-gray-800 truncate">{p.name}</span>
+                                {p.source === 'campus' && (
+                                  <span className="text-[8px] text-emerald-700 bg-emerald-50 px-1 py-0.5 rounded font-black shrink-0 leading-none">
+                                    校队
+                                  </span>
+                                )}
+                              </div>
+                              {metaParts.length > 0 && (
+                                <p className="text-[9px] text-gray-400 font-medium truncate leading-tight">
+                                  {metaParts.join(' · ')}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))
                 )}
               </div>
             </div>
@@ -1275,13 +1407,14 @@ const TacticsBoard: React.FC<TacticsBoardProps> = ({
             </div>
           </div>
 
-          <div className="px-3 py-1.5 bg-yellow-50 border-t border-yellow-100 shrink-0 flex items-center gap-1.5">
-            <Info className="w-3.5 h-3.5 text-yellow-600 shrink-0" />
+          <div className="px-3 py-1 bg-yellow-50 border-t border-yellow-100 shrink-0 flex items-center gap-1.5">
+            <Info className="w-3 h-3 text-yellow-600 shrink-0" />
             <p className="text-[10px] text-yellow-800 truncate">
-              <b>提示:</b> 点击球场位置圆圈或右侧阵容栏 → 点击左侧球员填入；拖拽圆圈可调整站位。
+              <b>提示:</b> 点击位置圆圈或右侧阵容 → 点击左侧球员填入；拖拽可调整站位。
             </p>
           </div>
         </div>
+        )}
       </div>
     </div>
   );
