@@ -1,6 +1,30 @@
 {
   "schools": [
     {
+      "id": "cs-1796983365401-h8j8",
+      "name": "镇远县第一小学",
+      "schoolType": "小学",
+      "address": "",
+      "schoolPrincipal": "",
+      "contactName": "",
+      "contactPhone": "",
+      "cooperationStartDate": "2026-12-11",
+      "cooperationCycle": "1学年",
+      "clubLeadId": "u1",
+      "clubLeadName": "王浩宇",
+      "coachIds": [],
+      "cooperationType": "深度共建合作",
+      "cooperationContent": "",
+      "stageGoals": "",
+      "responsibilitiesAndScope": "",
+      "agreements": [],
+      "communicationLogs": [],
+      "status": "正常开展",
+      "isArchived": false,
+      "createdAt": "2026-12-11T10:02:45.401Z",
+      "updatedAt": "2026-12-11T10:02:45.401Z"
+    },
+    {
       "id": "cs-1796910729551-oxex",
       "name": "镇远县第二初级中学",
       "schoolType": "初中",
@@ -85,6 +109,17 @@
   "evaluations": [],
   "charityActivities": [],
   "auditLogs": [
+    {
+      "id": "audit-1796983365401-rilr3",
+      "timestamp": "2026-12-11T10:02:45.401Z",
+      "userId": "u1",
+      "userName": "王浩宇",
+      "role": "director",
+      "action": "CREATE",
+      "entityType": "CampusSchool",
+      "targetId": "cs-1796983365401-h8j8",
+      "summary": "新增合作学校「镇远县第一小学」"
+    },
     {
       "id": "audit-1796981659270-8uggy",
       "timestamp": "2026-12-11T09:34:19.270Z",
@@ -559,5 +594,5 @@
       "summary": "新增合作学校「测试实验小学」"
     }
   ],
-  "updatedAt": "2026-12-11T09:34:19.270Z"
+  "updatedAt": "2026-12-12T13:48:48.480Z"
 }

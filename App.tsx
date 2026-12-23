@@ -728,6 +728,8 @@ function App() {
           onUpdateTournaments={setTournaments}
           characterAssessments={characterAssessments}
           onUpdateCharacterAssessments={setCharacterAssessments}
+          campusToken={campusToken}
+          onCampusTokenAcquired={setCampusToken}
         />;
       case 'philosophy':
         return (

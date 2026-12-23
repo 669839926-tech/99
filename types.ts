@@ -257,11 +257,16 @@ export interface Tactic {
     authorId?: string;
 }
 
+export type TacticsPitchStyle = 'dark' | 'light';
+
 export interface TacticsBoardData {
     players: TacticsPlayer[];
     drawings: TacticsDrawing[];
     format?: GameFormat;
     formation?: string;
+    pitchStyle?: TacticsPitchStyle;
+    boardWidth?: number;
+    boardHeight?: number;
 }
 
 export interface FormationTemplate {

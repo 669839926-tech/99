@@ -41,6 +41,8 @@ interface MatchPlannerProps {
   onUpdateTournaments?: (tournaments: TournamentItem[]) => void;
   characterAssessments?: PlayerCharacterAssessment[];
   onUpdateCharacterAssessments?: (assessments: PlayerCharacterAssessment[]) => void;
+  campusToken?: string | null;
+  onCampusTokenAcquired?: (token: string) => void;
 }
 
 type ViewMode = 'matches' | 'intramural' | 'tournamentLibrary' | 'character' | 'points' | 'tactics';
@@ -70,9 +72,12 @@ const MatchPlanner: React.FC<MatchPlannerProps> = ({
   onUpdateTournaments,
   characterAssessments = [],
   onUpdateCharacterAssessments = () => {},
+  campusToken = null,
+  onCampusTokenAcquired,
   appLogo
 }) => {
   const [viewMode, setViewMode] = useState<ViewMode>('matches');
+  const [isEditingTactic, setIsEditingTactic] = useState(false);
   const [selectedMatchForAi, setSelectedMatchForAi] = useState<Match | null>(null);
   const [strategy, setStrategy] = useState<string>('');
   const [loading, setLoading] = useState(false);
@@ -374,9 +379,12 @@ const MatchPlanner: React.FC<MatchPlannerProps> = ({
   };
 
 
+  const showTacticsEditorFull = viewMode === 'tactics' && isEditingTactic;
+
   return (
-    <div className="space-y-6 md:space-y-8 relative pb-20 md:pb-0">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+    <div className={viewMode === 'tactics' ? 'flex flex-col md:h-full space-y-2 md:space-y-3 relative pb-20 md:pb-0' : 'space-y-6 md:space-y-8 relative pb-20 md:pb-0'}>
+      {!showTacticsEditorFull && (
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 shrink-0">
         <div>
             <h2 className="text-2xl md:text-3xl font-black text-bvb-black uppercase tracking-tighter">比赛日中心</h2>
             <div className="flex gap-4 mt-2">
@@ -445,6 +453,7 @@ const MatchPlanner: React.FC<MatchPlannerProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {viewMode === 'matches' ? (
         <>
@@ -587,12 +596,18 @@ const MatchPlanner: React.FC<MatchPlannerProps> = ({
             onUpdateCharacterAssessments={onUpdateCharacterAssessments}
         />
       ) : (
-        <TacticsModule 
-            players={players}
-            teams={teams}
-            tactics={tactics}
-            onUpdateTactics={onUpdateTactics}
-        />
+        <div className="flex-1 min-h-0 flex flex-col">
+          <TacticsModule 
+              players={players}
+              teams={teams}
+              tactics={tactics}
+              onUpdateTactics={onUpdateTactics}
+              currentUser={currentUser}
+              campusToken={campusToken}
+              onCampusTokenAcquired={onCampusTokenAcquired}
+              onEditingChange={setIsEditingTactic}
+          />
+        </div>
       )}
 
       {showAddModal && (

@@ -1,103 +1,457 @@
-
-import React, { useState, useRef, useMemo } from 'react';
-import { Stage, Layer, Image as KonvaImage, Circle, Text, Line, Arrow, Group, Rect, Arc } from 'react-konva';
+import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import { Stage, Layer, Image as KonvaImage, Circle, Text, Line, Arrow, Group, Rect } from 'react-konva';
 import useImage from 'use-image';
-import { Player, TacticsBoardData, TacticsPlayer, TacticsDrawing, FormationTemplate, GameFormat, Team } from '../types';
-import { Trash2, Undo, RotateCcw, Save, Download, Users as UsersIcon, Layout as LayoutIcon, MousePointer2, Type, ArrowUpRight, Spline, Highlighter, Target, Info, Maximize2, Minimize2 } from 'lucide-react';
+import {
+  Player,
+  TacticsBoardData,
+  TacticsPlayer,
+  TacticsDrawing,
+  FormationTemplate,
+  GameFormat,
+  Team,
+  User,
+  CampusSchool,
+  CampusTeam,
+  CampusPlayer,
+  TacticsPitchStyle,
+} from '../types';
+import {
+  Trash2,
+  Undo,
+  RotateCcw,
+  Save,
+  Download,
+  Users as UsersIcon,
+  Layout as LayoutIcon,
+  MousePointer2,
+  Type,
+  ArrowUpRight,
+  Spline,
+  Highlighter,
+  Target,
+  Info,
+  Maximize2,
+  Minimize2,
+  RefreshCw,
+  ChevronLeft,
+} from 'lucide-react';
 import { FORMATIONS } from '../tacticsConstants';
+import {
+  TACTICS_PITCH_WIDTH,
+  TACTICS_PITCH_HEIGHT,
+  LEGACY_PITCH_WIDTH,
+  LEGACY_PITCH_HEIGHT,
+  PITCH_STYLES,
+  buildVerticalPitchCanvas,
+} from '../utils/tacticsPitch';
+import { authenticateCampusUser, fetchCampusBootstrap } from '../services/campusService';
+import { CampusPlayerAvatar } from './CampusFootball/CampusPlayerAvatar';
 
 interface TacticsBoardProps {
   players: Player[];
   teams: Team[];
   initialData?: TacticsBoardData;
   onSave: (data: TacticsBoardData, title: string) => void;
+  onBack?: () => void;
+  currentUser?: User | null;
+  campusToken?: string | null;
+  onCampusTokenAcquired?: (token: string) => void;
 }
 
-const PITCH_WIDTH = 800;
-const PITCH_HEIGHT = 600;
+interface BoardRosterPlayer {
+  id: string;
+  source: 'club' | 'campus';
+  name: string;
+  displayNumber: string;
+  numericNumber?: number;
+  position: string;
+  secondaryPosition?: string;
+  ageOrGrade: string;
+  preferredFoot: string;
+  height?: number;
+  weight?: number;
+  avatar?: string;
+  gender?: '男' | '女';
+  teamKey: string;
+  teamLabel?: string;
+}
 
-const TacticsBoard: React.FC<TacticsBoardProps> = ({ players, teams, initialData, onSave }) => {
+const calcAgeFromBirthDate = (birthDate?: string): number | null => {
+  if (!birthDate) return null;
+  const parsed = new Date(birthDate);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const now = new Date();
+  let age = now.getFullYear() - parsed.getFullYear();
+  const m = now.getMonth() - parsed.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < parsed.getDate())) {
+    age--;
+  }
+  return age >= 0 && age < 100 ? age : null;
+};
+
+const normalizeFoot = (foot?: string): string => {
+  const cleaned = (foot || '').trim();
+  if (!cleaned) return '';
+  return cleaned.endsWith('脚') ? cleaned : `${cleaned}脚`;
+};
+
+const normalizeInitialPlayers = (data?: TacticsBoardData): TacticsPlayer[] => {
+  const list = data?.players || [];
+  if (!list.length) return [];
+  if (data?.boardWidth && data?.boardHeight) return list;
+  // Migrate legacy horizontal 800x600 board coordinates onto the vertical 560x840 pitch
+  const scaleX = TACTICS_PITCH_WIDTH / LEGACY_PITCH_WIDTH;
+  const scaleY = TACTICS_PITCH_HEIGHT / LEGACY_PITCH_HEIGHT;
+  return list.map((p) => ({
+    ...p,
+    x: p.x * scaleX,
+    y: p.y * scaleY,
+  }));
+};
+
+const normalizeInitialDrawings = (data?: TacticsBoardData): TacticsDrawing[] => {
+  const list = data?.drawings || [];
+  if (!list.length) return [];
+  if (data?.boardWidth && data?.boardHeight) return list;
+  const scaleX = TACTICS_PITCH_WIDTH / LEGACY_PITCH_WIDTH;
+  const scaleY = TACTICS_PITCH_HEIGHT / LEGACY_PITCH_HEIGHT;
+  return list.map((d) => ({
+    ...d,
+    points: d.points.map((val, idx) => (idx % 2 === 0 ? val * scaleX : val * scaleY)),
+  }));
+};
+
+const getLogicalPointer = (stage: any): { x: number; y: number } | null => {
+  const pos = stage?.getPointerPosition?.();
+  if (!pos) return null;
+  const scale = stage.scaleX?.() || 1;
+  return {
+    x: Math.max(0, Math.min(TACTICS_PITCH_WIDTH, pos.x / scale)),
+    y: Math.max(0, Math.min(TACTICS_PITCH_HEIGHT, pos.y / scale)),
+  };
+};
+
+const TacticsBoard: React.FC<TacticsBoardProps> = ({
+  players,
+  teams,
+  initialData,
+  onSave,
+  onBack,
+  currentUser,
+  campusToken = null,
+  onCampusTokenAcquired,
+}) => {
+  const [pitchStyle, setPitchStyle] = useState<TacticsPitchStyle>(initialData?.pitchStyle || 'dark');
   const [format, setFormat] = useState<GameFormat>(initialData?.format || '11v11');
   const [formation, setFormation] = useState(initialData?.formation || '4-3-3');
-  const [tacticsPlayers, setTacticsPlayers] = useState<TacticsPlayer[]>(initialData?.players || []);
-  const [drawings, setDrawings] = useState<TacticsDrawing[]>(initialData?.drawings || []);
+  const [tacticsPlayers, setTacticsPlayers] = useState<TacticsPlayer[]>(() => normalizeInitialPlayers(initialData));
+  const [drawings, setDrawings] = useState<TacticsDrawing[]>(() => normalizeInitialDrawings(initialData));
   const [tool, setTool] = useState<'select' | 'arrow' | 'curve' | 'run' | 'pass' | 'shot' | 'dribble' | 'highlight' | 'text'>('select');
-  const [color, setColor] = useState('#FDE100');
+  const [color, setColor] = useState(initialData?.pitchStyle === 'light' ? '#111827' : '#FDE100');
   const [title, setTitle] = useState(initialData?.formation ? `${initialData.formation} 战术` : '新建战术');
-  const [selectedTeamId, setSelectedTeamId] = useState<string>(teams[0]?.id || '');
+  const [selectedTeamKey, setSelectedTeamKey] = useState<string>(teams[0]?.id ? `club:${teams[0].id}` : '');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
-  
+  const [hintMessage, setHintMessage] = useState<string | null>(null);
+  const [pendingText, setPendingText] = useState<{ x: number; y: number; value: string } | null>(null);
+
   const [selectedTacticsPlayerId, setSelectedTacticsPlayerId] = useState<string | null>(null);
-  
+
+  // Campus football roster state
+  const [campusSchools, setCampusSchools] = useState<CampusSchool[]>([]);
+  const [campusTeams, setCampusTeams] = useState<CampusTeam[]>([]);
+  const [campusPlayers, setCampusPlayers] = useState<CampusPlayer[]>([]);
+  const [campusLoading, setCampusLoading] = useState(false);
+  const [campusError, setCampusError] = useState<string | null>(null);
+  const campusLoadedRef = useRef(false);
+
   const stageRef = useRef<any>(null);
+  const pitchContainerRef = useRef<HTMLDivElement | null>(null);
+  const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({
+    width: TACTICS_PITCH_WIDTH + 24,
+    height: TACTICS_PITCH_HEIGHT + 24,
+  });
   const [isDrawing, setIsDrawing] = useState(false);
 
-  // Load pitch image
-  const [pitchImage] = useImage('https://images.unsplash.com/photo-1556056504-5c7696c4c28d?auto=format&fit=crop&q=80&w=1000');
+  // Load both supplied pitch images so switching versions is instantaneous
+  const [darkPitchImg] = useImage(PITCH_STYLES.dark.src);
+  const [lightPitchImg] = useImage(PITCH_STYLES.light.src);
+
+  // Rotate each pitch vertically (90° CW) while preserving the upright Stone Glory FC center emblem
+  const darkVerticalCanvas = useMemo(
+    () => (darkPitchImg ? buildVerticalPitchCanvas(darkPitchImg, 'dark') : null),
+    [darkPitchImg]
+  );
+  const lightVerticalCanvas = useMemo(
+    () => (lightPitchImg ? buildVerticalPitchCanvas(lightPitchImg, 'light') : null),
+    [lightPitchImg]
+  );
+
+  const activePitchCanvas = pitchStyle === 'light' ? lightVerticalCanvas : darkVerticalCanvas;
+  const isLightPitch = pitchStyle === 'light';
+
+  // Responsive fit so the entire vertical pitch is always completely visible in the left pane
+  useEffect(() => {
+    const el = pitchContainerRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setContainerSize({ width: rect.width, height: rect.height });
+      }
+    };
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isFullscreen]);
+
+  const displayScale = useMemo(() => {
+    const padX = 12;
+    const padY = 10;
+    const availW = Math.max(120, containerSize.width - padX);
+    const availH = Math.max(180, containerSize.height - padY);
+    const fitScale = Math.min(availW / TACTICS_PITCH_WIDTH, availH / TACTICS_PITCH_HEIGHT);
+    return Math.max(0.25, Math.min(1.6, fitScale));
+  }, [containerSize.height, containerSize.width]);
+
+  const stageDisplayW = Math.round(TACTICS_PITCH_WIDTH * displayScale);
+  const stageDisplayH = Math.round(TACTICS_PITCH_HEIGHT * displayScale);
+
+  const showTempHint = useCallback((msg: string) => {
+    setHintMessage(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!hintMessage) return;
+    const timer = window.setTimeout(() => setHintMessage(null), 2800);
+    return () => window.clearTimeout(timer);
+  }, [hintMessage]);
+
+  const loadCampusRoster = useCallback(async (force = false) => {
+    if (!currentUser || currentUser.role === 'parent') return;
+    if (campusLoadedRef.current && !force) return;
+
+    setCampusLoading(true);
+    setCampusError(null);
+    try {
+      let activeToken = campusToken;
+      if (!activeToken) {
+        if (!currentUser.username || !currentUser.password) {
+          throw new Error('缺少登录凭据');
+        }
+        const authRes = await authenticateCampusUser(currentUser.username, currentUser.password);
+        activeToken = authRes.token;
+        onCampusTokenAcquired?.(activeToken);
+      }
+
+      let payload;
+      try {
+        payload = await fetchCampusBootstrap(activeToken);
+      } catch (err: any) {
+        if (err?.status === 401 && currentUser.username && currentUser.password) {
+          const authRes = await authenticateCampusUser(currentUser.username, currentUser.password);
+          activeToken = authRes.token;
+          onCampusTokenAcquired?.(activeToken);
+          payload = await fetchCampusBootstrap(activeToken);
+        } else {
+          throw err;
+        }
+      }
+
+      setCampusSchools(payload.schools || []);
+      setCampusTeams(payload.teams || []);
+      setCampusPlayers(payload.players || []);
+      campusLoadedRef.current = true;
+    } catch (err: any) {
+      setCampusError(err?.message || '校园校队名单加载失败');
+    } finally {
+      setCampusLoading(false);
+    }
+  }, [campusToken, currentUser, onCampusTokenAcquired]);
+
+  useEffect(() => {
+    loadCampusRoster(false);
+  }, [loadCampusRoster]);
+
+  const schoolNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    campusSchools.forEach((s) => map.set(s.id, s.name));
+    return map;
+  }, [campusSchools]);
+
+  // Campus team dropdown groups (active/existing campus teams + unassigned players per school if any)
+  const campusTeamOptions = useMemo(() => {
+    const opts: { key: string; label: string; count: number }[] = [];
+    const teamCountMap = new Map<string, number>();
+    const unassignedBySchool = new Map<string, number>();
+
+    campusPlayers.forEach((cp) => {
+      if (cp.status === '离队' || cp.status === '毕业') return;
+      if (cp.teamId) {
+        teamCountMap.set(cp.teamId, (teamCountMap.get(cp.teamId) || 0) + 1);
+      } else {
+        unassignedBySchool.set(cp.schoolId, (unassignedBySchool.get(cp.schoolId) || 0) + 1);
+      }
+    });
+
+    campusTeams.forEach((ct) => {
+      if (ct.status === 'archived') return;
+      const schoolName = schoolNameMap.get(ct.schoolId) || '合作学校';
+      opts.push({
+        key: `campus:${ct.id}`,
+        label: `${schoolName} · ${ct.name}`,
+        count: teamCountMap.get(ct.id) || 0,
+      });
+    });
+
+    unassignedBySchool.forEach((count, schoolId) => {
+      const schoolName = schoolNameMap.get(schoolId) || '合作学校';
+      opts.push({
+        key: `campus-school:${schoolId}`,
+        label: `${schoolName} · 未分队校队成员`,
+        count,
+      });
+    });
+
+    return opts;
+  }, [campusPlayers, campusTeams, schoolNameMap]);
+
+  // Effective selected team key (fallback to first club team or first campus team)
+  const effectiveTeamKey = useMemo(() => {
+    if (selectedTeamKey) {
+      if (selectedTeamKey.startsWith('club:')) {
+        const id = selectedTeamKey.slice(5);
+        if (teams.some((t) => t.id === id)) return selectedTeamKey;
+      } else if (campusTeamOptions.some((o) => o.key === selectedTeamKey)) {
+        return selectedTeamKey;
+      }
+    }
+    if (teams[0]?.id) return `club:${teams[0].id}`;
+    if (campusTeamOptions[0]?.key) return campusTeamOptions[0].key;
+    return '';
+  }, [campusTeamOptions, selectedTeamKey, teams]);
+
+  // Build unified roster list so both club and campus players work identically for assignment
+  const allRosterPlayers = useMemo<BoardRosterPlayer[]>(() => {
+    const clubItems: BoardRosterPlayer[] = players.map((p) => {
+      const numVal = typeof p.number === 'number' && Number.isFinite(p.number) ? p.number : undefined;
+      return {
+        id: p.id,
+        source: 'club',
+        name: p.name,
+        displayNumber: numVal !== undefined ? String(numVal) : '--',
+        numericNumber: numVal,
+        position: p.position || '位置待定',
+        secondaryPosition: p.secondaryPosition,
+        ageOrGrade: typeof p.age === 'number' && p.age > 0 ? `${p.age}岁` : '',
+        preferredFoot: normalizeFoot(p.preferredFoot),
+        height: typeof p.height === 'number' && p.height > 0 ? p.height : undefined,
+        weight: typeof p.weight === 'number' && p.weight > 0 ? p.weight : undefined,
+        avatar: p.image,
+        teamKey: `club:${p.teamId}`,
+      };
+    });
+
+    const teamNameMap = new Map<string, string>();
+    campusTeams.forEach((ct) => teamNameMap.set(ct.id, ct.name));
+
+    const campusItems: BoardRosterPlayer[] = campusPlayers
+      .filter((cp) => cp.status !== '离队' && cp.status !== '毕业')
+      .map((cp) => {
+        const rawNum = cp.jerseyNumber !== undefined && cp.jerseyNumber !== null ? String(cp.jerseyNumber).trim() : '';
+        const parsedNum = rawNum !== '' && /^\d+$/.test(rawNum) ? Number(rawNum) : undefined;
+        const age = calcAgeFromBirthDate(cp.birthDate);
+        const gradeOrAge = cp.grade ? `${cp.grade}${age !== null ? ` · ${age}岁` : ''}` : age !== null ? `${age}岁` : '';
+        const schoolName = schoolNameMap.get(cp.schoolId) || '合作学校';
+        const teamName = cp.teamId ? teamNameMap.get(cp.teamId) : undefined;
+        return {
+          id: `campus:${cp.id}`,
+          source: 'campus',
+          name: cp.name,
+          displayNumber: rawNum || '--',
+          numericNumber: parsedNum,
+          position: cp.position || '位置待定',
+          secondaryPosition: cp.secondaryPosition,
+          ageOrGrade: gradeOrAge,
+          preferredFoot: normalizeFoot(cp.preferredFoot),
+          height: typeof cp.heightCm === 'number' && cp.heightCm > 0 ? cp.heightCm : undefined,
+          weight: typeof cp.weightKg === 'number' && cp.weightKg > 0 ? cp.weightKg : undefined,
+          avatar: cp.avatar,
+          gender: cp.gender,
+          teamKey: cp.teamId ? `campus:${cp.teamId}` : `campus-school:${cp.schoolId}`,
+          teamLabel: teamName ? `${schoolName} · ${teamName}` : schoolName,
+        };
+      });
+
+    return [...clubItems, ...campusItems];
+  }, [campusPlayers, campusTeams, players, schoolNameMap]);
 
   const availableFormations = useMemo(() => {
     const formatStr = format.includes('v') ? format : `${format}v${format}`;
-    return FORMATIONS.filter(f => f.format === formatStr || f.format === format);
+    return FORMATIONS.filter((f) => f.format === formatStr || f.format === format);
   }, [format]);
 
   const applyFormation = (f: FormationTemplate) => {
     setFormation(f.name);
-    const newPlayers = f.positions.map((pos: any, index: number) => ({
+    const newPlayers: TacticsPlayer[] = f.positions.map((pos, index) => ({
       id: `pos-${index}-${Date.now()}`,
+      label: pos.label,
       positionLabel: pos.label,
-      x: (pos.x / 100) * PITCH_WIDTH,
-      y: (pos.y / 100) * PITCH_HEIGHT,
+      x: (pos.x / 100) * TACTICS_PITCH_WIDTH,
+      y: (pos.y / 100) * TACTICS_PITCH_HEIGHT,
     }));
     setTacticsPlayers(newPlayers);
+    setSelectedTacticsPlayerId(null);
+  };
+
+  const handleSwitchPitchStyle = (nextStyle: TacticsPitchStyle) => {
+    setPitchStyle(nextStyle);
+    // Gently keep default drawing ink readable when toggling between dark & light boards
+    if (nextStyle === 'light' && color.toUpperCase() === '#FDE100') {
+      setColor('#111827');
+    } else if (nextStyle === 'dark' && color.toUpperCase() === '#111827') {
+      setColor('#FDE100');
+    }
   };
 
   const handleMouseDown = (e: any) => {
     if (tool === 'select') return;
-    setIsDrawing(true);
-    const pos = e.target.getStage().getPointerPosition();
-    
+    const pos = getLogicalPointer(e.target.getStage());
+    if (!pos) return;
+
     if (tool === 'text') {
-      const text = prompt('请输入备注内容:');
-      if (text) {
-        const newDrawing: TacticsDrawing = {
-          id: Date.now().toString(),
-          type: 'text',
-          points: [pos.x, pos.y],
-          color: color,
-          text: text
-        };
-        setDrawings([...drawings, newDrawing]);
-      }
+      setPendingText({ x: pos.x, y: pos.y, value: '' });
       setIsDrawing(false);
       return;
     }
 
+    setIsDrawing(true);
     const newDrawing: TacticsDrawing = {
       id: Date.now().toString(),
       type: tool,
       points: [pos.x, pos.y],
-      color: color
+      color,
     };
-    setDrawings([...drawings, newDrawing]);
+    setDrawings((prev) => [...prev, newDrawing]);
   };
 
   const handleMouseMove = (e: any) => {
     if (!isDrawing) return;
-    const stage = e.target.getStage();
-    const point = stage.getPointerPosition();
-    
-    setDrawings(prev => {
+    const point = getLogicalPointer(e.target.getStage());
+    if (!point) return;
+
+    setDrawings((prev) => {
       if (prev.length === 0) return prev;
       const newDrawings = [...prev];
       const lastDrawing = { ...newDrawings[newDrawings.length - 1] };
-      
+
       if (['arrow', 'run', 'pass', 'shot', 'dribble'].includes(tool)) {
         lastDrawing.points = [lastDrawing.points[0], lastDrawing.points[1], point.x, point.y];
       } else if (tool === 'curve' || tool === 'highlight') {
         lastDrawing.points = lastDrawing.points.concat([point.x, point.y]);
       }
-      
+
       newDrawings[newDrawings.length - 1] = lastDrawing;
       return newDrawings;
     });
@@ -107,156 +461,318 @@ const TacticsBoard: React.FC<TacticsBoardProps> = ({ players, teams, initialData
     setIsDrawing(false);
   };
 
-  const handlePlayerDrop = (e: any, tacticsPlayerId: string) => {
-    const stage = e.target.getStage();
-    const pos = stage.getPointerPosition();
-    setTacticsPlayers(prev => prev.map(p => p.id === tacticsPlayerId ? { ...p, x: pos.x, y: pos.y } : p));
+  const handleCommitText = () => {
+    if (pendingText && pendingText.value.trim()) {
+      const newDrawing: TacticsDrawing = {
+        id: Date.now().toString(),
+        type: 'text',
+        points: [pendingText.x, pendingText.y],
+        color,
+        text: pendingText.value.trim(),
+      };
+      setDrawings((prev) => [...prev, newDrawing]);
+    }
+    setPendingText(null);
   };
 
-  const assignPlayer = (tacticsPlayerId: string, playerId: string) => {
-    const player = players.find(p => p.id === playerId);
+  const handlePlayerDrop = (e: any, tacticsPlayerId: string) => {
+    const clampedX = Math.max(22, Math.min(TACTICS_PITCH_WIDTH - 22, e.target.x()));
+    const clampedY = Math.max(22, Math.min(TACTICS_PITCH_HEIGHT - 22, e.target.y()));
+    setTacticsPlayers((prev) =>
+      prev.map((p) => (p.id === tacticsPlayerId ? { ...p, x: clampedX, y: clampedY } : p))
+    );
+  };
+
+  const assignPlayer = (tacticsPlayerId: string, rosterPlayerId: string) => {
+    const player = allRosterPlayers.find((p) => p.id === rosterPlayerId);
     if (!player) return;
-    setTacticsPlayers(prev => prev.map(p => p.id === tacticsPlayerId ? { ...p, playerId: player.id, name: player.name, number: player.number } : p));
+    setTacticsPlayers((prev) =>
+      prev.map((p) =>
+        p.id === tacticsPlayerId
+          ? {
+              ...p,
+              playerId: player.id,
+              name: player.name,
+              number: player.numericNumber,
+            }
+          : p
+      )
+    );
     setSelectedTacticsPlayerId(null);
   };
 
   const removePlayerAssignment = (tacticsPlayerId: string) => {
-    setTacticsPlayers(prev => prev.map(p => p.id === tacticsPlayerId ? { ...p, playerId: undefined, name: undefined, number: undefined } : p));
+    setTacticsPlayers((prev) =>
+      prev.map((p) =>
+        p.id === tacticsPlayerId
+          ? { ...p, playerId: undefined, name: undefined, number: undefined }
+          : p
+      )
+    );
   };
 
   const handleSave = () => {
-    if (!title) {
-        alert('请输入战术名称');
-        return;
+    if (!title.trim()) {
+      showTempHint('请输入战术名称后再保存。');
+      return;
     }
-    onSave({
-      format,
-      formation,
-      players: tacticsPlayers,
-      drawings
-    }, title);
+    onSave(
+      {
+        format,
+        formation,
+        players: tacticsPlayers,
+        drawings,
+        pitchStyle,
+        boardWidth: TACTICS_PITCH_WIDTH,
+        boardHeight: TACTICS_PITCH_HEIGHT,
+      },
+      title.trim()
+    );
   };
 
-  const handleExport = async () => {
-    if (stageRef.current) {
-      const uri = stageRef.current.toDataURL();
-      const link = document.createElement('a');
-      link.download = `${title || 'tactics'}.png`;
-      link.href = uri;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    }
+  const handleExport = () => {
+    if (!stageRef.current) return;
+    const pixelRatio = Math.max(2, 1 / displayScale);
+    const uri = stageRef.current.toDataURL({ pixelRatio });
+    const link = document.createElement('a');
+    link.download = `${title || 'tactics'}.png`;
+    link.href = uri;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
-  const teamPlayers = useMemo(() => {
-    return players.filter(p => p.teamId === selectedTeamId);
-  }, [players, selectedTeamId]);
+  const teamPlayers = useMemo(
+    () => allRosterPlayers.filter((p) => p.teamKey === effectiveTeamKey),
+    [allRosterPlayers, effectiveTeamKey]
+  );
 
-  const assignedPlayerIds = tacticsPlayers.map(p => p.playerId).filter(Boolean);
-  const unassignedPlayers = teamPlayers.filter(p => !assignedPlayerIds.includes(p.id));
+  const assignedPlayerIds = useMemo(
+    () => tacticsPlayers.map((p) => p.playerId).filter(Boolean) as string[],
+    [tacticsPlayers]
+  );
+
+  const unassignedPlayers = useMemo(
+    () => teamPlayers.filter((p) => !assignedPlayerIds.includes(p.id)),
+    [assignedPlayerIds, teamPlayers]
+  );
+
+  const isViewingCampusTeam =
+    effectiveTeamKey.startsWith('campus:') || effectiveTeamKey.startsWith('campus-school:');
 
   return (
-    <div className={`flex flex-col h-full bg-gray-100 overflow-hidden rounded-2xl shadow-xl border border-gray-200 transition-all duration-300 ${isFullscreen ? 'fixed inset-0 z-[9999] rounded-none' : 'relative'}`}>
+    <div
+      className={`flex flex-col flex-1 h-full min-h-[600px] bg-gray-100 overflow-hidden rounded-2xl shadow-xl border border-gray-200 transition-all duration-300 ${
+        isFullscreen ? 'fixed inset-0 z-[9999] rounded-none min-h-0' : 'relative'
+      }`}
+    >
       {/* Header & Main Toolbar */}
-      <div className="bg-bvb-black p-4 flex flex-wrap items-center justify-between gap-4 shrink-0 shadow-lg">
-        <div className="flex items-center gap-4">
-            <div className="bg-bvb-yellow p-2 rounded-xl">
-                <LayoutIcon className="w-6 h-6 text-bvb-black" />
-            </div>
-            <div>
-                <input 
-                    type="text" 
-                    value={title} 
-                    onChange={e => setTitle(e.target.value)}
-                    className="bg-transparent text-white font-black text-lg outline-none border-b border-transparent focus:border-bvb-yellow transition-all placeholder:text-gray-600"
-                    placeholder="输入战术名称..."
-                />
-                <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">Tactical Demonstration Board</p>
-            </div>
+      <div className="bg-bvb-black px-3 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 shadow-lg">
+        <div className="flex items-center gap-2.5 min-w-0">
+          {onBack && !isFullscreen && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gray-800 text-gray-200 hover:bg-gray-700 hover:text-white text-xs font-bold transition-colors shrink-0"
+              title="返回战术列表"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              <span>返回</span>
+            </button>
+          )}
+          <div className="bg-bvb-yellow p-1.5 rounded-lg shrink-0">
+            <LayoutIcon className="w-4 h-4 text-bvb-black" />
+          </div>
+          <div className="min-w-0">
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="bg-transparent text-white font-black text-base outline-none border-b border-transparent focus:border-bvb-yellow transition-all placeholder:text-gray-600 leading-tight"
+              placeholder="输入战术名称..."
+            />
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button 
-            onClick={() => setIsFullscreen(!isFullscreen)} 
-            className="p-2 bg-gray-800 text-white rounded-xl hover:bg-gray-700 transition-all shadow-inner"
-            title={isFullscreen ? "退出全屏" : "全屏模式"}
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setIsFullscreen(!isFullscreen)}
+            className="flex items-center gap-1 px-2.5 py-1.5 bg-gray-800 text-white rounded-lg hover:bg-gray-700 transition-all text-xs font-bold"
+            title={isFullscreen ? '退出全屏' : '全屏模式'}
           >
-            {isFullscreen ? <Minimize2 className="w-5 h-5 text-bvb-yellow" /> : <Maximize2 className="w-5 h-5 text-bvb-yellow" />}
+            {isFullscreen ? (
+              <Minimize2 className="w-3.5 h-3.5 text-bvb-yellow" />
+            ) : (
+              <Maximize2 className="w-3.5 h-3.5 text-bvb-yellow" />
+            )}
+            <span className="hidden sm:inline">{isFullscreen ? '退出全屏' : '全屏'}</span>
           </button>
-          <button onClick={handleExport} className="flex items-center gap-2 px-4 py-2 bg-gray-800 text-white rounded-xl font-bold text-xs hover:bg-gray-700 transition-all">
-            <Download className="w-4 h-4 text-bvb-yellow" /> 导出图片
+          <button
+            onClick={handleExport}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-800 text-white rounded-lg font-bold text-xs hover:bg-gray-700 transition-all"
+          >
+            <Download className="w-3.5 h-3.5 text-bvb-yellow" /> 导出图片
           </button>
-          <button onClick={handleSave} className="flex items-center gap-2 px-6 py-2 bg-bvb-yellow text-bvb-black rounded-xl font-black text-xs shadow-lg hover:brightness-105 active:scale-95 transition-all">
-            <Save className="w-4 h-4" /> 保存战术
+          <button
+            onClick={handleSave}
+            className="flex items-center gap-1.5 px-4 py-1.5 bg-bvb-yellow text-bvb-black rounded-lg font-black text-xs shadow-lg hover:brightness-105 active:scale-95 transition-all"
+          >
+            <Save className="w-3.5 h-3.5" /> 保存战术
           </button>
         </div>
       </div>
 
       {/* Secondary Toolbar */}
-      <div className="bg-white p-3 border-b flex flex-wrap items-center justify-between gap-4 shrink-0 shadow-sm">
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2 bg-gray-50 p-1 rounded-xl border border-gray-100">
-            <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-2">赛制</span>
-            <select 
-              className="bg-transparent p-1.5 text-xs font-bold outline-none cursor-pointer"
+      <div className="bg-white px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 shrink-0 shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 bg-gray-50 px-1.5 py-1 rounded-xl border border-gray-100">
+            <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">赛制</span>
+            <select
+              className="bg-transparent p-1 text-xs font-bold outline-none cursor-pointer"
               value={format}
-              onChange={(e) => setFormat(e.target.value as any)}
+              onChange={(e) => setFormat(e.target.value as GameFormat)}
             >
               <option value="11v11">11人制</option>
               <option value="8v8">8人制</option>
               <option value="5v5">5人制</option>
             </select>
           </div>
-          <div className="flex items-center gap-2 bg-gray-50 p-1 rounded-xl border border-gray-100">
-            <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-2">阵型</span>
-            <select 
-              className="bg-transparent p-1.5 text-xs font-bold outline-none cursor-pointer"
+          <div className="flex items-center gap-1.5 bg-gray-50 px-1.5 py-1 rounded-xl border border-gray-100">
+            <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">阵型</span>
+            <select
+              className="bg-transparent p-1 text-xs font-bold outline-none cursor-pointer"
               value={formation}
               onChange={(e) => {
-                const f = availableFormations.find(form => form.name === e.target.value);
+                const f = availableFormations.find((form) => form.name === e.target.value);
                 if (f) applyFormation(f);
               }}
             >
               <option value="">选择阵型模板...</option>
-              {availableFormations.map(f => <option key={f.name} value={f.name}>{f.name}</option>)}
+              {availableFormations.map((f) => (
+                <option key={f.name} value={f.name}>
+                  {f.name}
+                </option>
+              ))}
             </select>
+          </div>
+
+          {/* Pitch Style Selector: Dark Chalkboard (Image 1) vs White Board (Image 3) */}
+          <div className="flex items-center gap-1 bg-gray-50 p-1 rounded-xl border border-gray-100">
+            <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest mx-1">球场</span>
+            {(['dark', 'light'] as TacticsPitchStyle[]).map((styleId) => {
+              const cfg = PITCH_STYLES[styleId];
+              const active = pitchStyle === styleId;
+              return (
+                <button
+                  key={styleId}
+                  type="button"
+                  onClick={() => handleSwitchPitchStyle(styleId)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-black transition-all ${
+                    active
+                      ? 'bg-bvb-black text-bvb-yellow shadow-sm'
+                      : 'text-gray-500 hover:text-gray-800 hover:bg-gray-200/70'
+                  }`}
+                  title={`切换为${cfg.label}`}
+                >
+                  <span
+                    className={`w-4 h-3 rounded-[2px] border shrink-0 overflow-hidden ${
+                      active ? 'border-bvb-yellow' : 'border-gray-300'
+                    }`}
+                  >
+                    <img src={cfg.src} alt={cfg.label} className="w-full h-full object-cover" />
+                  </span>
+                  <span>{cfg.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-gray-50 p-1 rounded-xl border border-gray-100">
-          <button onClick={() => setTool('select')} className={`p-2 rounded-lg transition-all ${tool === 'select' ? 'bg-bvb-black text-bvb-yellow shadow-md' : 'text-gray-400 hover:bg-gray-200'}`} title="选择/移动">
+        <div className="flex items-center gap-1 bg-gray-50 p-1 rounded-xl border border-gray-100">
+          <button
+            onClick={() => setTool('select')}
+            className={`p-1.5 rounded-lg transition-all ${
+              tool === 'select' ? 'bg-bvb-black text-bvb-yellow shadow-md' : 'text-gray-400 hover:bg-gray-200'
+            }`}
+            title="选择/移动"
+          >
             <MousePointer2 className="w-4 h-4" />
           </button>
-          <div className="w-px h-4 bg-gray-200 mx-1" />
-          <button onClick={() => setTool('pass')} className={`p-2 rounded-lg transition-all ${tool === 'pass' ? 'bg-bvb-black text-bvb-yellow shadow-md' : 'text-gray-400 hover:bg-gray-200'}`} title="传球路线">
+          <div className="w-px h-4 bg-gray-200 mx-0.5" />
+          <button
+            onClick={() => setTool('pass')}
+            className={`p-1.5 rounded-lg transition-all ${
+              tool === 'pass' ? 'bg-bvb-black text-bvb-yellow shadow-md' : 'text-gray-400 hover:bg-gray-200'
+            }`}
+            title="传球路线"
+          >
             <ArrowUpRight className="w-4 h-4" />
           </button>
-          <button onClick={() => setTool('run')} className={`p-2 rounded-lg transition-all ${tool === 'run' ? 'bg-bvb-black text-bvb-yellow shadow-md' : 'text-gray-400 hover:bg-gray-200'}`} title="跑动路线">
-             <div className="w-4 h-4 border-b-2 border-dashed border-current rotate-[-45deg]" />
+          <button
+            onClick={() => setTool('run')}
+            className={`p-1.5 rounded-lg transition-all ${
+              tool === 'run' ? 'bg-bvb-black text-bvb-yellow shadow-md' : 'text-gray-400 hover:bg-gray-200'
+            }`}
+            title="跑动路线"
+          >
+            <div className="w-4 h-4 border-b-2 border-dashed border-current rotate-[-45deg]" />
           </button>
-          <button onClick={() => setTool('dribble')} className={`p-2 rounded-lg transition-all ${tool === 'dribble' ? 'bg-bvb-black text-bvb-yellow shadow-md' : 'text-gray-400 hover:bg-gray-200'}`} title="带球路线">
-             <Spline className="w-4 h-4" />
+          <button
+            onClick={() => setTool('dribble')}
+            className={`p-1.5 rounded-lg transition-all ${
+              tool === 'dribble' ? 'bg-bvb-black text-bvb-yellow shadow-md' : 'text-gray-400 hover:bg-gray-200'
+            }`}
+            title="带球路线"
+          >
+            <Spline className="w-4 h-4" />
           </button>
-          <button onClick={() => setTool('shot')} className={`p-2 rounded-lg transition-all ${tool === 'shot' ? 'bg-bvb-black text-bvb-yellow shadow-md' : 'text-gray-400 hover:bg-gray-200'}`} title="射门路线">
+          <button
+            onClick={() => setTool('shot')}
+            className={`p-1.5 rounded-lg transition-all ${
+              tool === 'shot' ? 'bg-bvb-black text-bvb-yellow shadow-md' : 'text-gray-400 hover:bg-gray-200'
+            }`}
+            title="射门路线"
+          >
             <Target className="w-4 h-4" />
           </button>
-          <div className="w-px h-4 bg-gray-200 mx-1" />
-          <button onClick={() => setTool('highlight')} className={`p-2 rounded-lg transition-all ${tool === 'highlight' ? 'bg-bvb-black text-bvb-yellow shadow-md' : 'text-gray-400 hover:bg-gray-200'}`} title="空间高亮">
+          <div className="w-px h-4 bg-gray-200 mx-0.5" />
+          <button
+            onClick={() => setTool('highlight')}
+            className={`p-1.5 rounded-lg transition-all ${
+              tool === 'highlight' ? 'bg-bvb-black text-bvb-yellow shadow-md' : 'text-gray-400 hover:bg-gray-200'
+            }`}
+            title="空间高亮"
+          >
             <Highlighter className="w-4 h-4" />
           </button>
-          <button onClick={() => setTool('text')} className={`p-2 rounded-lg transition-all ${tool === 'text' ? 'bg-bvb-black text-bvb-yellow shadow-md' : 'text-gray-400 hover:bg-gray-200'}`} title="文本备注">
+          <button
+            onClick={() => setTool('text')}
+            className={`p-1.5 rounded-lg transition-all ${
+              tool === 'text' ? 'bg-bvb-black text-bvb-yellow shadow-md' : 'text-gray-400 hover:bg-gray-200'
+            }`}
+            title="文本备注"
+          >
             <Type className="w-4 h-4" />
           </button>
-          <div className="w-px h-4 bg-gray-200 mx-1" />
-          <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="w-6 h-6 rounded-full cursor-pointer border-2 border-white shadow-sm" />
-          <button onClick={() => setDrawings(prev => prev.slice(0, -1))} className="p-2 text-gray-400 hover:text-bvb-black transition-colors" title="撤销">
+          <div className="w-px h-4 bg-gray-200 mx-0.5" />
+          <input
+            type="color"
+            value={color}
+            onChange={(e) => setColor(e.target.value)}
+            className="w-6 h-6 rounded-full cursor-pointer border-2 border-white shadow-sm"
+            title="选择标注颜色"
+          />
+          <button
+            onClick={() => setDrawings((prev) => prev.slice(0, -1))}
+            className="p-1.5 text-gray-400 hover:text-bvb-black transition-colors"
+            title="撤销"
+          >
             <Undo className="w-4 h-4" />
           </button>
           <div className="relative">
-            <button 
-              onClick={() => setShowClearConfirm(true)} 
-              className="p-2 text-gray-400 hover:text-red-500 transition-colors bg-white rounded-lg border border-gray-100 shadow-sm" 
+            <button
+              onClick={() => setShowClearConfirm(true)}
+              className="p-1.5 text-gray-400 hover:text-red-500 transition-colors bg-white rounded-lg border border-gray-100 shadow-sm"
               title="清空"
             >
               <RotateCcw className="w-4 h-4" />
@@ -265,13 +781,16 @@ const TacticsBoard: React.FC<TacticsBoardProps> = ({ players, teams, initialData
               <div className="absolute right-0 top-full mt-2 p-3 bg-white border rounded-xl shadow-2xl z-[100] w-48 animate-in fade-in slide-in-from-top-2">
                 <p className="text-[10px] font-bold text-gray-800 mb-3">确定清空所有标注吗？</p>
                 <div className="flex gap-2">
-                  <button 
-                    onClick={() => { setDrawings([]); setShowClearConfirm(false); }}
+                  <button
+                    onClick={() => {
+                      setDrawings([]);
+                      setShowClearConfirm(false);
+                    }}
                     className="flex-1 py-1.5 bg-red-500 text-white text-[10px] font-bold rounded-lg hover:bg-red-600 transition-colors"
                   >
                     确定
                   </button>
-                  <button 
+                  <button
                     onClick={() => setShowClearConfirm(false)}
                     className="flex-1 py-1.5 bg-gray-100 text-gray-600 text-[10px] font-bold rounded-lg hover:bg-gray-200 transition-colors"
                   >
@@ -284,259 +803,483 @@ const TacticsBoard: React.FC<TacticsBoardProps> = ({ players, teams, initialData
         </div>
       </div>
 
-      <div className="flex-1 flex overflow-hidden">
-        {/* Pitch Area */}
-        <div className="flex-1 bg-gray-200 p-4 flex items-center justify-center overflow-auto custom-scrollbar">
-          <div className="bg-white shadow-2xl rounded-lg overflow-hidden border-4 border-white" style={{ width: PITCH_WIDTH, height: PITCH_HEIGHT }}>
+      {/* Main Split Workspace */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+        {/* Left Vertical Pitch Area — Always scales to fit 100% vertically & horizontally */}
+        <div
+          ref={pitchContainerRef}
+          className={`flex-1 min-w-0 min-h-[420px] lg:min-h-0 p-1.5 flex items-center justify-center overflow-hidden relative ${
+            isLightPitch ? 'bg-gray-200' : 'bg-zinc-900/90'
+          }`}
+        >
+          <div
+            className={`relative shadow-2xl rounded-xl overflow-hidden border-2 shrink-0 ${
+              isLightPitch ? 'bg-white border-gray-300' : 'bg-[#252727] border-zinc-700'
+            }`}
+            style={{ width: stageDisplayW, height: stageDisplayH }}
+          >
             <Stage
-              width={PITCH_WIDTH}
-              height={PITCH_HEIGHT}
+              width={stageDisplayW}
+              height={stageDisplayH}
+              scaleX={displayScale}
+              scaleY={displayScale}
               onMouseDown={handleMouseDown}
               onMouseMove={handleMouseMove}
               onMouseUp={handleMouseUp}
+              onTouchEnd={handleMouseUp}
               ref={stageRef}
             >
               <Layer>
-                {/* Pitch Background */}
-                {pitchImage && (
+                {/* Solid backing matches uploaded image base while loading */}
+                <Rect
+                  width={TACTICS_PITCH_WIDTH}
+                  height={TACTICS_PITCH_HEIGHT}
+                  fill={PITCH_STYLES[pitchStyle].bgFill}
+                />
+
+                {/* Vertical rotated uploaded pitch with upright center Stone Glory FC logo */}
+                {activePitchCanvas && (
                   <KonvaImage
-                    image={pitchImage}
-                    width={PITCH_WIDTH}
-                    height={PITCH_HEIGHT}
-                    opacity={0.7}
+                    image={activePitchCanvas}
+                    width={TACTICS_PITCH_WIDTH}
+                    height={TACTICS_PITCH_HEIGHT}
                   />
                 )}
-                <Rect width={PITCH_WIDTH} height={PITCH_HEIGHT} fill="rgba(21, 128, 61, 0.3)" />
-                
-                {/* Pitch Lines */}
-                <Rect width={PITCH_WIDTH} height={PITCH_HEIGHT} stroke="white" strokeWidth={3} />
-                <Line points={[PITCH_WIDTH/2, 0, PITCH_WIDTH/2, PITCH_HEIGHT]} stroke="white" strokeWidth={3} />
-                <Circle x={PITCH_WIDTH/2} y={PITCH_HEIGHT/2} radius={75} stroke="white" strokeWidth={3} />
-                <Circle x={PITCH_WIDTH/2} y={PITCH_HEIGHT/2} radius={4} fill="white" />
-                
-                {/* Left Side */}
-                <Rect x={0} y={PITCH_HEIGHT * 0.2} width={PITCH_WIDTH * 0.18} height={PITCH_HEIGHT * 0.6} stroke="white" strokeWidth={3} />
-                <Rect x={0} y={PITCH_HEIGHT * 0.38} width={PITCH_WIDTH * 0.06} height={PITCH_HEIGHT * 0.24} stroke="white" strokeWidth={3} />
-                <Circle x={PITCH_WIDTH * 0.12} y={PITCH_HEIGHT/2} radius={4} fill="white" />
-                <Arc 
-                  x={PITCH_WIDTH * 0.12} 
-                  y={PITCH_HEIGHT/2} 
-                  innerRadius={75} 
-                  outerRadius={75} 
-                  angle={100} 
-                  rotation={-50} 
-                  stroke="white" 
-                  strokeWidth={3} 
-                />
-                {/* Left Corners */}
-                <Arc x={0} y={0} innerRadius={20} outerRadius={20} angle={90} rotation={0} stroke="white" strokeWidth={3} />
-                <Arc x={0} y={PITCH_HEIGHT} innerRadius={20} outerRadius={20} angle={90} rotation={270} stroke="white" strokeWidth={3} />
-                {/* Left Goal */}
-                <Rect x={-15} y={PITCH_HEIGHT * 0.42} width={15} height={PITCH_HEIGHT * 0.16} stroke="white" strokeWidth={3} />
 
-                {/* Right Side */}
-                <Rect x={PITCH_WIDTH * 0.82} y={PITCH_HEIGHT * 0.2} width={PITCH_WIDTH * 0.18} height={PITCH_HEIGHT * 0.6} stroke="white" strokeWidth={3} />
-                <Rect x={PITCH_WIDTH * 0.94} y={PITCH_HEIGHT * 0.38} width={PITCH_WIDTH * 0.06} height={PITCH_HEIGHT * 0.24} stroke="white" strokeWidth={3} />
-                <Circle x={PITCH_WIDTH * 0.88} y={PITCH_HEIGHT/2} radius={4} fill="white" />
-                <Arc 
-                  x={PITCH_WIDTH * 0.88} 
-                  y={PITCH_HEIGHT/2} 
-                  innerRadius={75} 
-                  outerRadius={75} 
-                  angle={100} 
-                  rotation={130} 
-                  stroke="white" 
-                  strokeWidth={3} 
-                />
-                {/* Right Corners */}
-                <Arc x={PITCH_WIDTH} y={0} innerRadius={20} outerRadius={20} angle={90} rotation={90} stroke="white" strokeWidth={3} />
-                <Arc x={PITCH_WIDTH} y={PITCH_HEIGHT} innerRadius={20} outerRadius={20} angle={90} rotation={180} stroke="white" strokeWidth={3} />
-                {/* Right Goal */}
-                <Rect x={PITCH_WIDTH} y={PITCH_HEIGHT * 0.42} width={15} height={PITCH_HEIGHT * 0.16} stroke="white" strokeWidth={3} />
-                
                 {/* Drawings */}
                 {drawings.map((d) => {
                   if (d.type === 'arrow' || d.type === 'pass' || d.type === 'shot') {
-                    return <Arrow key={d.id} points={d.points} stroke={d.color} fill={d.color} strokeWidth={d.type === 'shot' ? 4 : 3} pointerLength={10} pointerWidth={10} />;
+                    return (
+                      <Arrow
+                        key={d.id}
+                        points={d.points}
+                        stroke={d.color}
+                        fill={d.color}
+                        strokeWidth={d.type === 'shot' ? 4 : 3}
+                        pointerLength={10}
+                        pointerWidth={10}
+                      />
+                    );
                   }
                   if (d.type === 'run') {
-                    return <Arrow key={d.id} points={d.points} stroke={d.color} fill={d.color} strokeWidth={3} dash={[10, 5]} pointerLength={10} pointerWidth={10} />;
+                    return (
+                      <Arrow
+                        key={d.id}
+                        points={d.points}
+                        stroke={d.color}
+                        fill={d.color}
+                        strokeWidth={3}
+                        dash={[10, 5]}
+                        pointerLength={10}
+                        pointerWidth={10}
+                      />
+                    );
                   }
                   if (d.type === 'dribble' || d.type === 'curve') {
-                    return <Line key={d.id} points={d.points} stroke={d.color} strokeWidth={3} tension={0.5} lineCap="round" lineJoin="round" />;
+                    return (
+                      <Line
+                        key={d.id}
+                        points={d.points}
+                        stroke={d.color}
+                        strokeWidth={3}
+                        tension={0.5}
+                        lineCap="round"
+                        lineJoin="round"
+                      />
+                    );
                   }
                   if (d.type === 'highlight') {
-                    return <Line key={d.id} points={d.points} fill={d.color} opacity={0.3} closed tension={0.5} />;
+                    return (
+                      <Line
+                        key={d.id}
+                        points={d.points}
+                        fill={d.color}
+                        opacity={0.3}
+                        closed
+                        tension={0.5}
+                      />
+                    );
                   }
                   if (d.type === 'text') {
-                    return <Text key={d.id} x={d.points[0]} y={d.points[1]} text={d.text} fill={d.color} fontSize={16} fontStyle="bold" shadowBlur={2} shadowColor="black" />;
+                    return (
+                      <Text
+                        key={d.id}
+                        x={d.points[0]}
+                        y={d.points[1]}
+                        text={d.text}
+                        fill={d.color}
+                        fontSize={16}
+                        fontStyle="bold"
+                        shadowBlur={isLightPitch ? 0 : 2}
+                        shadowColor="black"
+                      />
+                    );
                   }
                   return null;
                 })}
 
                 {/* Players */}
-                {tacticsPlayers.map((p) => (
-                  <Group
-                    key={p.id}
-                    x={p.x}
-                    y={p.y}
-                    draggable={tool === 'select'}
-                    onDragEnd={(e) => handlePlayerDrop(e, p.id)}
-                    onClick={() => setSelectedTacticsPlayerId(p.id)}
-                    onTap={() => setSelectedTacticsPlayerId(p.id)}
-                  >
-                    <Circle
-                      radius={22}
-                      fill={p.playerId ? '#FDE100' : 'rgba(255, 255, 255, 0.15)'}
-                      stroke={selectedTacticsPlayerId === p.id ? '#FDE100' : (p.playerId ? '#000' : '#fff')}
-                      strokeWidth={selectedTacticsPlayerId === p.id ? 4 : 2}
-                      shadowBlur={selectedTacticsPlayerId === p.id ? 15 : (p.playerId ? 8 : 0)}
-                      shadowColor={selectedTacticsPlayerId === p.id ? '#FDE100' : 'black'}
-                      shadowOpacity={0.6}
-                    />
-                    <Text
-                      text={p.number?.toString() || p.positionLabel}
-                      fontSize={14}
-                      fontStyle="black"
-                      fill={p.playerId ? '#000' : '#fff'}
-                      align="center"
-                      verticalAlign="middle"
-                      width={44}
-                      height={44}
-                      offsetX={22}
-                      offsetY={22}
-                    />
-                    {p.name && (
-                      <Group y={28}>
-                        <Rect 
-                            x={-30} 
-                            width={60} 
-                            height={14} 
-                            fill="rgba(0,0,0,0.6)" 
-                            cornerRadius={4} 
-                        />
-                        <Text
+                {tacticsPlayers.map((p) => {
+                  const isAssigned = Boolean(p.playerId);
+                  const isSelected = selectedTacticsPlayerId === p.id;
+                  const tokenFill = isAssigned
+                    ? '#FDE100'
+                    : isLightPitch
+                      ? 'rgba(17, 24, 39, 0.08)'
+                      : 'rgba(255, 255, 255, 0.16)';
+                  const tokenStroke = isSelected
+                    ? isLightPitch
+                      ? '#2563EB'
+                      : '#FDE100'
+                    : isAssigned
+                      ? '#000000'
+                      : isLightPitch
+                        ? '#111827'
+                        : '#FFFFFF';
+                  const tokenTextColor = isAssigned
+                    ? '#000000'
+                    : isLightPitch
+                      ? '#111827'
+                      : '#FFFFFF';
+                  const tokenDisplayText =
+                    p.number !== undefined && p.number !== null
+                      ? String(p.number)
+                      : p.positionLabel || p.label || '';
+
+                  return (
+                    <Group
+                      key={p.id}
+                      x={p.x}
+                      y={p.y}
+                      draggable={tool === 'select'}
+                      onDragEnd={(e) => handlePlayerDrop(e, p.id)}
+                      onClick={() => setSelectedTacticsPlayerId(p.id)}
+                      onTap={() => setSelectedTacticsPlayerId(p.id)}
+                    >
+                      <Circle
+                        radius={20}
+                        fill={tokenFill}
+                        stroke={tokenStroke}
+                        strokeWidth={isSelected ? 4 : 2}
+                        shadowBlur={isSelected ? 14 : isAssigned ? 6 : 0}
+                        shadowColor={isSelected ? (isLightPitch ? '#2563EB' : '#FDE100') : 'black'}
+                        shadowOpacity={0.55}
+                      />
+                      <Text
+                        text={tokenDisplayText}
+                        fontSize={12}
+                        fontStyle="bold"
+                        fill={tokenTextColor}
+                        align="center"
+                        verticalAlign="middle"
+                        width={40}
+                        height={40}
+                        offsetX={20}
+                        offsetY={20}
+                      />
+                      {p.name && (
+                        <Group y={24}>
+                          <Rect
+                            x={-30}
+                            width={60}
+                            height={15}
+                            fill={isLightPitch ? 'rgba(17,24,39,0.88)' : 'rgba(0,0,0,0.75)'}
+                            cornerRadius={4}
+                          />
+                          <Text
                             text={p.name}
                             fontSize={10}
                             fontStyle="bold"
-                            fill="#fff"
+                            fill="#FFFFFF"
                             align="center"
                             width={60}
                             offsetX={30}
-                            y={2}
-                        />
-                      </Group>
-                    )}
-                  </Group>
-                ))}
+                            y={2.5}
+                          />
+                        </Group>
+                      )}
+                    </Group>
+                  );
+                })}
               </Layer>
             </Stage>
+
+            {/* Inline text annotation popover (replaces window.prompt) */}
+            {pendingText && (
+              <div
+                className="absolute z-30 bg-white border border-gray-200 rounded-xl shadow-2xl p-2 flex items-center gap-1.5"
+                style={{
+                  left: Math.min(stageDisplayW - 190, Math.max(8, pendingText.x * displayScale)),
+                  top: Math.min(stageDisplayH - 48, Math.max(8, pendingText.y * displayScale)),
+                }}
+              >
+                <input
+                  autoFocus
+                  type="text"
+                  value={pendingText.value}
+                  onChange={(e) => setPendingText({ ...pendingText, value: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleCommitText();
+                    if (e.key === 'Escape') setPendingText(null);
+                  }}
+                  placeholder="输入备注..."
+                  className="w-28 px-2 py-1 text-xs border rounded-lg outline-none focus:ring-2 focus:ring-bvb-yellow"
+                />
+                <button
+                  type="button"
+                  onClick={handleCommitText}
+                  className="px-2 py-1 bg-bvb-black text-bvb-yellow text-[10px] font-black rounded-lg"
+                >
+                  确定
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingText(null)}
+                  className="px-1.5 py-1 text-gray-400 hover:text-gray-700 text-[10px] font-bold"
+                >
+                  取消
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Player List Sidebar */}
-        <div className="w-[480px] bg-white border-l flex flex-col shrink-0 shadow-xl z-10">
-          <div className="p-4 border-b bg-gray-50 space-y-3">
-            <div className="flex items-center justify-between">
-                <h4 className="font-black text-xs text-gray-800 flex items-center uppercase tracking-widest">
-                <UsersIcon className="w-4 h-4 mr-2 text-bvb-yellow" /> 球队布阵
+        {/* Right Player List Sidebar — Compact side-by-side lists on desktop */}
+        <div className="w-full lg:w-[460px] xl:w-[540px] bg-white border-t lg:border-t-0 lg:border-l flex flex-col shrink-0 shadow-xl z-10 min-h-0 max-h-[50vh] lg:max-h-none">
+          <div className="px-3 py-2 border-b bg-gray-50 space-y-1.5 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <h4 className="font-black text-xs text-gray-800 flex items-center whitespace-nowrap shrink-0">
+                  <UsersIcon className="w-3.5 h-3.5 mr-1.5 text-bvb-yellow" /> 球队布阵
                 </h4>
-                {selectedTacticsPlayerId && (
-                    <span className="text-[10px] bg-blue-600 text-white px-2 py-0.5 rounded-full font-black animate-pulse">
-                        正在配置: {tacticsPlayers.find(tp => tp.id === selectedTacticsPlayerId)?.positionLabel}
-                    </span>
-                )}
-            </div>
-            <select 
-                value={selectedTeamId} 
-                onChange={e => setSelectedTeamId(e.target.value)}
-                className="w-full p-2 border rounded-xl text-xs font-bold bg-white outline-none focus:ring-2 focus:ring-bvb-yellow"
-            >
-                {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-          </div>
-
-          <div className="flex-1 flex flex-col overflow-hidden">
-            <div className="p-3 bg-gray-50 border-b flex justify-between items-center">
-                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">
-                    {selectedTacticsPlayerId ? '请选择球员填入当前位置' : '待分配球员'} ({unassignedPlayers.length})
-                </span>
-                {selectedTacticsPlayerId && (
-                    <button 
-                        onClick={() => setSelectedTacticsPlayerId(null)}
-                        className="text-[10px] text-red-500 font-black hover:underline"
-                    >
-                        取消选择
-                    </button>
-                )}
-            </div>
-            <div className={`flex-[3] overflow-y-auto p-4 grid grid-cols-3 gap-3 custom-scrollbar content-start transition-colors ${selectedTacticsPlayerId ? 'bg-blue-50/30' : 'bg-gray-50/30'}`}>
-                {unassignedPlayers.length === 0 ? (
-                <div className="col-span-3 py-12 text-center text-gray-400 text-xs italic bg-gray-50 rounded-xl border border-dashed">所有球员已分配</div>
-                ) : (
-                unassignedPlayers.map(p => (
-                    <div 
-                    key={p.id}
-                    className={`p-2 border rounded-2xl flex flex-col items-center text-center gap-2 bg-white transition-all group shadow-sm hover:shadow-md ${selectedTacticsPlayerId ? 'border-blue-200 hover:border-blue-500 cursor-pointer scale-100 hover:scale-105' : 'border-gray-100 opacity-80 cursor-not-allowed'}`}
-                    onClick={() => {
-                        if (selectedTacticsPlayerId) {
-                            assignPlayer(selectedTacticsPlayerId, p.id);
-                        } else {
-                            alert('请先点击球场上的位置圆圈，再选择球员进行配置。');
-                        }
-                    }}
-                    >
-                    <div className="relative">
-                        <img src={p.image} className="w-14 h-14 rounded-full object-cover border-2 border-gray-100 group-hover:border-blue-200 transition-colors" />
-                        <span className="absolute -bottom-1 -right-1 bg-bvb-black text-bvb-yellow text-[9px] font-black px-1.5 py-0.5 rounded-full border border-white shadow-sm">#{p.number}</span>
-                    </div>
-                    <div className="w-full text-left space-y-0.5">
-                        <p className="text-[11px] font-black text-gray-800 truncate leading-tight">{p.name}</p>
-                        <div className="flex items-center justify-between">
-                            <p className="text-[8px] text-gray-400 font-bold uppercase tracking-tighter">{p.position}</p>
-                            <p className="text-[8px] text-gray-500 font-medium">{p.age}岁 | {p.preferredFoot}脚</p>
-                        </div>
-                        {p.height && (
-                            <p className="text-[7px] text-gray-400 font-medium">{p.height}cm | {p.weight || '--'}kg</p>
-                        )}
-                    </div>
-                    </div>
-                ))
-                )}
-            </div>
-            
-            <div className="p-3 bg-gray-50 border-t border-b flex justify-between items-center">
-                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">参赛阵容 ({assignedPlayerIds.length})</span>
-            </div>
-            <div className="flex-[2] p-3 space-y-1.5 overflow-y-auto custom-scrollbar bg-gray-50/50">
-                {tacticsPlayers.length === 0 ? (
-                    <div className="text-center py-4 text-gray-400 text-[10px] italic">请先选择阵型</div>
-                ) : (
-                    tacticsPlayers.map(p => (
-                        <div key={p.id} className="flex items-center justify-between p-2 bg-white border rounded-xl text-[11px] font-bold shadow-sm">
-                        <span className="text-bvb-yellow bg-black px-1.5 py-0.5 rounded text-[9px] w-8 text-center">{p.positionLabel}</span>
-                        <span className="flex-1 truncate px-3">{p.name || <span className="text-gray-300 italic font-normal">未分配球员</span>}</span>
-                        {p.playerId && (
-                            <button onClick={() => removePlayerAssignment(p.id)} className="text-gray-300 hover:text-red-500 transition-colors">
-                            <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                        )}
-                        </div>
-                    ))
-                )}
-            </div>
-          </div>
-
-          <div className="p-4 bg-yellow-50 border-t border-yellow-100">
-              <div className="flex items-start gap-2">
-                  <Info className="w-4 h-4 text-yellow-600 shrink-0 mt-0.5" />
-                  <p className="text-[10px] text-yellow-800 leading-relaxed">
-                      <b>操作提示:</b><br/>
-                      1. <b>点击球场上的位置圆圈</b>，激活该位置。<br/>
-                      2. 在右侧球员列表中点击球员，将其填入激活位置。<br/>
-                      3. 在战术板上拖拽圆圈可调整位置。
-                  </p>
+                <select
+                  value={effectiveTeamKey}
+                  onChange={(e) => setSelectedTeamKey(e.target.value)}
+                  className="flex-1 min-w-0 px-2.5 py-1.5 border rounded-lg text-xs font-bold bg-white outline-none focus:ring-2 focus:ring-bvb-yellow"
+                >
+                  {teams.length > 0 && (
+                    <optgroup label="俱乐部梯队">
+                      {teams.map((t) => (
+                        <option key={t.id} value={`club:${t.id}`}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {campusTeamOptions.length > 0 && (
+                    <optgroup label="校园足球校队">
+                      {campusTeamOptions.map((ct) => (
+                        <option key={ct.key} value={ct.key}>
+                          {ct.label} ({ct.count}人)
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
               </div>
+              {selectedTacticsPlayerId && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-[10px] bg-blue-600 text-white px-2 py-0.5 rounded-full font-black animate-pulse whitespace-nowrap">
+                    配置: {tacticsPlayers.find((tp) => tp.id === selectedTacticsPlayerId)?.positionLabel || tacticsPlayers.find((tp) => tp.id === selectedTacticsPlayerId)?.label}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTacticsPlayerId(null)}
+                    className="text-[10px] text-red-500 font-black hover:underline whitespace-nowrap"
+                  >
+                    取消
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {currentUser && currentUser.role !== 'parent' && (campusLoading || campusError) && (
+              <div className="flex items-center justify-between text-[10px] px-1">
+                {campusLoading ? (
+                  <span className="text-gray-400 font-bold flex items-center gap-1">
+                    <RefreshCw className="w-3 h-3 animate-spin" /> 正在同步校园校队名单...
+                  </span>
+                ) : (
+                  <>
+                    <span className="text-amber-600 font-bold truncate">{campusError}</span>
+                    <button
+                      type="button"
+                      onClick={() => loadCampusRoster(true)}
+                      className="text-blue-600 font-black hover:underline shrink-0 ml-2"
+                    >
+                      重试
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
+            {hintMessage && (
+              <div className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                {hintMessage}
+              </div>
+            )}
+          </div>
+
+          {/* Two side-by-side compact scrollable lists on desktop */}
+          <div className="flex-1 min-h-0 flex flex-col sm:flex-row overflow-hidden divide-y sm:divide-y-0 sm:divide-x divide-gray-200">
+            {/* Left List: Available Players */}
+            <div className="flex-[1.2] min-w-0 min-h-0 flex flex-col overflow-hidden">
+              <div className="px-2.5 py-1.5 bg-gray-50 border-b flex justify-between items-center shrink-0">
+                <span className="text-[10px] font-black text-gray-500 tracking-wide flex items-center gap-1.5">
+                  <span>{selectedTacticsPlayerId ? '点击球员填入' : '待分配球员'}</span>
+                  <span className="text-gray-400">({unassignedPlayers.length})</span>
+                  {isViewingCampusTeam && (
+                    <span className="bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded text-[9px] font-black">
+                      校队
+                    </span>
+                  )}
+                </span>
+              </div>
+
+              <div
+                className={`flex-1 min-h-0 overflow-y-auto p-1.5 space-y-1 custom-scrollbar transition-colors ${
+                  selectedTacticsPlayerId ? 'bg-blue-50/40' : 'bg-white'
+                }`}
+              >
+                {unassignedPlayers.length === 0 ? (
+                  <div className="py-10 text-center text-gray-400 text-xs italic bg-gray-50 rounded-lg border border-dashed">
+                    {teamPlayers.length === 0 ? '该球队暂无在训球员' : '所有球员已分配'}
+                  </div>
+                ) : (
+                  unassignedPlayers.map((p) => {
+                    const metaParts = [p.position, p.ageOrGrade, p.preferredFoot].filter(Boolean);
+                    return (
+                      <div
+                        key={p.id}
+                        className={`px-2 py-1.5 border rounded-lg flex items-center gap-2 bg-white transition-all cursor-pointer ${
+                          selectedTacticsPlayerId
+                            ? 'border-blue-200 hover:border-blue-500 hover:bg-blue-50/60 shadow-sm'
+                            : 'border-gray-100 hover:border-gray-300 hover:bg-gray-50'
+                        }`}
+                        onClick={() => {
+                          if (selectedTacticsPlayerId) {
+                            assignPlayer(selectedTacticsPlayerId, p.id);
+                          } else {
+                            showTempHint('请先点击球场上的位置圆圈，再选择球员进行配置。');
+                          }
+                        }}
+                      >
+                        <div className="relative shrink-0">
+                          {p.source === 'campus' || !p.avatar ? (
+                            <CampusPlayerAvatar
+                              avatar={p.avatar}
+                              name={p.name}
+                              gender={p.gender}
+                              sizeClass="w-7 h-7"
+                              textClass="text-[10px]"
+                              className="border border-gray-200"
+                            />
+                          ) : (
+                            <img
+                              src={p.avatar}
+                              alt={p.name}
+                              className="w-7 h-7 rounded-full object-cover border border-gray-200"
+                            />
+                          )}
+                        </div>
+                        <span className="text-[10px] font-black text-bvb-yellow bg-bvb-black px-1.5 py-0.5 rounded min-w-[26px] text-center shrink-0 tabular-nums">
+                          #{p.displayNumber}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1 min-w-0">
+                            <span className="text-xs font-black text-gray-800 truncate">{p.name}</span>
+                            {p.source === 'campus' && (
+                              <span className="text-[8px] text-emerald-700 bg-emerald-50 px-1 py-0.5 rounded font-black shrink-0 leading-none">
+                                校队
+                              </span>
+                            )}
+                          </div>
+                          {metaParts.length > 0 && (
+                            <p className="text-[9px] text-gray-400 font-medium truncate leading-tight">
+                              {metaParts.join(' · ')}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Right List: Starting Lineup Slots */}
+            <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-gray-50/40">
+              <div className="px-2.5 py-1.5 bg-gray-50 border-b flex justify-between items-center shrink-0">
+                <span className="text-[10px] font-black text-gray-500 tracking-wide">
+                  参赛阵容 ({assignedPlayerIds.length}/{tacticsPlayers.length})
+                </span>
+              </div>
+              <div className="flex-1 min-h-0 p-1.5 space-y-1 overflow-y-auto custom-scrollbar">
+                {tacticsPlayers.length === 0 ? (
+                  <div className="text-center py-8 text-gray-400 text-[10px] italic">请先选择阵型</div>
+                ) : (
+                  tacticsPlayers.map((p) => {
+                    const isCampusAssigned = p.playerId?.startsWith('campus:');
+                    const isSelected = selectedTacticsPlayerId === p.id;
+                    return (
+                      <div
+                        key={p.id}
+                        onClick={() => setSelectedTacticsPlayerId(p.id)}
+                        className={`flex items-center gap-1.5 px-2 py-1.5 bg-white border rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                          isSelected
+                            ? 'border-blue-500 bg-blue-50/50 ring-1 ring-blue-200'
+                            : 'border-gray-200/80 hover:border-gray-300'
+                        }`}
+                      >
+                        <span className="text-bvb-yellow bg-black px-1 py-0.5 rounded text-[9px] w-9 text-center shrink-0">
+                          {p.positionLabel || p.label}
+                        </span>
+                        <span className="flex-1 min-w-0 truncate flex items-center gap-1">
+                          {p.name ? (
+                            <>
+                              {p.number !== undefined && p.number !== null && (
+                                <span className="text-[9px] text-gray-400 font-black tabular-nums shrink-0">
+                                  #{p.number}
+                                </span>
+                              )}
+                              <span className="truncate text-gray-800">{p.name}</span>
+                              {isCampusAssigned && (
+                                <span className="text-[8px] text-emerald-700 bg-emerald-50 px-1 rounded font-black shrink-0">
+                                  校队
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-gray-300 italic font-normal text-[10px]">未分配</span>
+                          )}
+                        </span>
+                        {p.playerId && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removePlayerAssignment(p.id);
+                            }}
+                            className="text-gray-300 hover:text-red-500 transition-colors shrink-0 p-0.5"
+                            title="移除该位置球员"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="px-3 py-1.5 bg-yellow-50 border-t border-yellow-100 shrink-0 flex items-center gap-1.5">
+            <Info className="w-3.5 h-3.5 text-yellow-600 shrink-0" />
+            <p className="text-[10px] text-yellow-800 truncate">
+              <b>提示:</b> 点击球场位置圆圈或右侧阵容栏 → 点击左侧球员填入；拖拽圆圈可调整站位。
+            </p>
           </div>
         </div>
       </div>

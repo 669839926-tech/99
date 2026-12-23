@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Player, Team, Tactic, TacticsBoardData } from '../types';
+import { Player, Team, Tactic, TacticsBoardData, User } from '../types';
 import TacticsBoard from './TacticsBoard';
-import { Plus, Search, Trash2, Edit2, Calendar, Layout, ChevronRight, Share2, Star, History } from 'lucide-react';
+import { PITCH_STYLES } from '../utils/tacticsPitch';
+import { Plus, Search, Trash2, Edit2, Calendar, Layout, Share2, Star, History } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface TacticsModuleProps {
@@ -9,12 +10,41 @@ interface TacticsModuleProps {
   teams: Team[];
   tactics: Tactic[];
   onUpdateTactics: (tactics: Tactic[]) => void;
+  currentUser?: User | null;
+  campusToken?: string | null;
+  onCampusTokenAcquired?: (token: string) => void;
+  onEditingChange?: (editing: boolean) => void;
 }
 
-const TacticsModule: React.FC<TacticsModuleProps> = ({ players, teams, tactics, onUpdateTactics }) => {
+const TacticsModule: React.FC<TacticsModuleProps> = ({
+  players,
+  teams,
+  tactics,
+  onUpdateTactics,
+  currentUser,
+  campusToken,
+  onCampusTokenAcquired,
+  onEditingChange,
+}) => {
   const [isCreating, setIsCreating] = useState(false);
   const [editingTactic, setEditingTactic] = useState<Tactic | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+
+  const closeEditor = () => {
+    setIsCreating(false);
+    setEditingTactic(null);
+    onEditingChange?.(false);
+  };
+
+  const openCreateEditor = () => {
+    setIsCreating(true);
+    onEditingChange?.(true);
+  };
+
+  const openEditEditor = (tactic: Tactic) => {
+    setEditingTactic(tactic);
+    onEditingChange?.(true);
+  };
 
   const handleSaveTactic = (data: TacticsBoardData, title: string) => {
     if (editingTactic) {
@@ -28,6 +58,7 @@ const TacticsModule: React.FC<TacticsModuleProps> = ({ players, teams, tactics, 
       } : t);
       onUpdateTactics(updated);
       setEditingTactic(null);
+      onEditingChange?.(false);
     } else {
       const newTactic: Tactic = {
         id: Date.now().toString(),
@@ -40,6 +71,7 @@ const TacticsModule: React.FC<TacticsModuleProps> = ({ players, teams, tactics, 
       };
       onUpdateTactics([newTactic, ...tactics]);
       setIsCreating(false);
+      onEditingChange?.(false);
     }
   };
 
@@ -57,29 +89,17 @@ const TacticsModule: React.FC<TacticsModuleProps> = ({ players, teams, tactics, 
 
   if (isCreating || editingTactic) {
     return (
-      <div className="h-full flex flex-col bg-gray-100">
-        <div className="p-4 bg-white border-b flex items-center justify-between shrink-0">
-          <button 
-            onClick={() => { setIsCreating(false); setEditingTactic(null); }}
-            className="text-xs font-black text-gray-500 hover:text-bvb-black flex items-center gap-2 transition-colors"
-          >
-            <ChevronRight className="w-4 h-4 rotate-180" /> 返回战术列表
-          </button>
-          <div className="text-center">
-            <h2 className="text-sm font-black uppercase tracking-tighter">
-              {editingTactic ? '编辑战术' : '新建战术'}
-            </h2>
-          </div>
-          <div className="w-20" /> {/* Spacer */}
-        </div>
-        <div className="flex-1 overflow-hidden">
-          <TacticsBoard 
-            players={players}
-            teams={teams}
-            initialData={editingTactic?.data}
-            onSave={handleSaveTactic}
-          />
-        </div>
+      <div className="flex-1 min-h-0 h-full flex flex-col">
+        <TacticsBoard 
+          players={players}
+          teams={teams}
+          initialData={editingTactic?.data}
+          onSave={handleSaveTactic}
+          onBack={closeEditor}
+          currentUser={currentUser}
+          campusToken={campusToken}
+          onCampusTokenAcquired={onCampusTokenAcquired}
+        />
       </div>
     );
   }
@@ -102,7 +122,7 @@ const TacticsModule: React.FC<TacticsModuleProps> = ({ players, teams, tactics, 
           </p>
         </div>
         <button 
-          onClick={() => setIsCreating(true)}
+          onClick={openCreateEditor}
           className="bg-bvb-yellow text-bvb-black px-8 py-4 rounded-2xl font-black text-sm shadow-xl hover:scale-105 active:scale-95 transition-all flex items-center gap-3 group"
         >
           <Plus className="w-5 h-5 group-hover:rotate-90 transition-transform" />
@@ -155,10 +175,14 @@ const TacticsModule: React.FC<TacticsModuleProps> = ({ players, teams, tactics, 
                 exit={{ opacity: 0, scale: 0.9 }}
                 className="group bg-white rounded-[32px] overflow-hidden shadow-sm hover:shadow-2xl transition-all border border-gray-100 flex flex-col"
               >
-                {/* Preview Placeholder */}
-                <div className="aspect-[4/3] bg-gray-900 relative overflow-hidden">
-                    <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&q=80&w=1000')] bg-cover bg-center opacity-40 group-hover:scale-110 transition-transform duration-700" />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+                {/* Preview Thumbnail */}
+                <div className={`aspect-[4/3] relative overflow-hidden ${tactic.data.pitchStyle === 'light' ? 'bg-gray-100' : 'bg-gray-900'}`}>
+                    <img
+                        src={PITCH_STYLES[tactic.data.pitchStyle || 'dark'].src}
+                        alt={PITCH_STYLES[tactic.data.pitchStyle || 'dark'].label}
+                        className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:scale-105 transition-transform duration-700"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/15" />
                     
                     <div className="absolute top-4 left-4 flex gap-2">
                         <span className="bg-bvb-yellow text-bvb-black px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest shadow-lg">
@@ -179,7 +203,7 @@ const TacticsModule: React.FC<TacticsModuleProps> = ({ players, teams, tactics, 
 
                     <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/40 backdrop-blur-[2px]">
                         <button 
-                            onClick={() => setEditingTactic(tactic)}
+                            onClick={() => openEditEditor(tactic)}
                             className="bg-white text-bvb-black px-6 py-3 rounded-2xl font-black text-xs shadow-xl hover:scale-105 active:scale-95 transition-all flex items-center gap-2"
                         >
                             <Edit2 className="w-4 h-4" /> 查看详情

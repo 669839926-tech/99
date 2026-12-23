@@ -10,7 +10,25 @@ export default defineConfig(({ mode }) => {
         host: '0.0.0.0',
         hmr: false,
         watch: {
-          ignored: ['**/football_manager_db*.json', '**/campus_football_db*.json'],
+          ignored: [
+            '**/football_manager_db*.json',
+            '**/campus_football_db*.json',
+            '**/dist/**',
+            '**/api/**',
+            '**/scripts/**',
+            '**/.aistudio/**',
+            '**/public/**',
+            '**/patches/**',
+            '**/.git/**',
+          ],
+        },
+      },
+      optimizeDeps: {
+        entries: ['index.html'],
+        holdUntilCrawlEnd: false,
+        exclude: ['sharp', '@vercel/blob', 'express', 'dotenv', 'tsx', 'esbuild'],
+        esbuildOptions: {
+          sourcemap: false,
         },
       },
       plugins: [react()],
